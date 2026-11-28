@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   AlertCircle,
   Clapperboard,
@@ -9,21 +9,28 @@ import {
   KeyRound,
   Loader2,
   Minus,
+  Palette,
   Plus,
   RefreshCw,
   Sparkles,
+  Volume2,
+  VolumeX,
+  Wand2,
   X,
 } from 'lucide-react';
 import { CanvasVideoPlayer } from '@/components/CanvasVideoPlayer';
+import { useVoiceover } from '@/hooks/use-voiceover';
 import { CURATED_GEMINI_MODELS, findCuratedModel } from '@/lib/gemini-models';
 import {
-  buildCanvasRenderCode,
+  buildDocumentaryGeneratedCode,
   generateVideoPlan,
   type PlannerError,
 } from '@/lib/gemini-planner';
+import { STYLE_PRESETS } from '@/lib/templates';
 import type {
   AspectRatio,
   InputMode,
+  StyleMode,
   VideoProject,
   VideoScene,
   VideoTemplate,
@@ -35,11 +42,15 @@ interface NewProjectViewProps {
   selectedModel: string;
   mode: InputMode;
   promptText: string;
+  styleMode: StyleMode;
+  customStyle: string;
   aspectRatio: AspectRatio;
   selectedTemplate: VideoTemplate | null;
   activeProject: VideoProject | null;
   onModeChange: (mode: InputMode) => void;
   onPromptTextChange: (text: string) => void;
+  onStyleModeChange: (mode: StyleMode) => void;
+  onCustomStyleChange: (text: string) => void;
   onAspectRatioChange: (ratio: AspectRatio) => void;
   onSelectModel: (modelId: string) => void;
   onClearTemplate: () => void;
@@ -58,17 +69,23 @@ const ASPECT_OPTIONS: Array<{
   { value: '1:1', label: 'Square', frameClass: 'h-4 w-4' },
 ];
 
+const SPEED_OPTIONS = [0.9, 1.0, 1.15] as const;
+
 export function NewProjectView({
   apiKey,
   hasApiKey,
   selectedModel,
   mode,
   promptText,
+  styleMode,
+  customStyle,
   aspectRatio,
   selectedTemplate,
   activeProject,
   onModeChange,
   onPromptTextChange,
+  onStyleModeChange,
+  onCustomStyleChange,
   onAspectRatioChange,
   onSelectModel,
   onClearTemplate,
@@ -83,6 +100,26 @@ export function NewProjectView({
     isModelIssue: boolean;
   } | null>(null);
   const [needsKeyPrompt, setNeedsKeyPrompt] = useState(false);
+
+  const [voiceoverEnabled, setVoiceoverEnabled] = useState(false);
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState('');
+  const [speechRate, setSpeechRate] = useState<number>(1.0);
+  const {
+    isSupported: voiceoverSupported,
+    voices,
+    speakText,
+    stopSpeaking,
+  } = useVoiceover();
+
+  const handleSpeakScene = useCallback(
+    (text: string) => {
+      speakText(text, {
+        voiceURI: selectedVoiceURI || undefined,
+        rate: speechRate,
+      });
+    },
+    [speakText, selectedVoiceURI, speechRate]
+  );
 
   const curatedMatch = findCuratedModel(selectedModel);
 
@@ -100,14 +137,15 @@ export function NewProjectView({
         isModelIssue: false,
         message:
           mode === 'describe'
-            ? 'Please describe your video idea first. (অনুগ্রহ করে ভিডিওর বিষয়টি লিখুন।)'
-            : 'Please enter or paste your script first. (অনুগ্রহ করে আপনার স্ক্রিপ্ট লিখুন বা পেস্ট করুন।)',
+            ? 'Please enter a documentary topic or idea first. (অনুগ্রহ করে ডকুমেন্টারি বিষয়টি লিখুন।)'
+            : 'Please enter or paste your narration script first. (অনুগ্রহ করে আপনার স্ক্রিপ্ট লিখুন।)',
       });
       return;
     }
 
     setNeedsKeyPrompt(false);
     setIsGenerating(true);
+    stopSpeaking();
 
     try {
       const project = await generateVideoPlan({
@@ -115,6 +153,8 @@ export function NewProjectView({
         model: selectedModel,
         mode,
         promptText,
+        styleMode,
+        customStyle,
         aspectRatio,
         templateId: selectedTemplate?.id,
         templateTitle: selectedTemplate?.title,
@@ -131,7 +171,7 @@ export function NewProjectView({
           plannerErr.code === 'invalid_model' || plannerErr.code === 'quota',
         message:
           plannerErr.message ??
-          'Unexpected error while generating video plan. Please retry.',
+          'Unexpected error while generating documentary plan. Please retry.',
       });
     } finally {
       setIsGenerating(false);
@@ -171,8 +211,9 @@ export function NewProjectView({
       ...activeProject,
       totalDurationSec: cursor,
       scenes: updatedScenes,
-      renderCode: buildCanvasRenderCode({
+      generatedCode: buildDocumentaryGeneratedCode({
         title: activeProject.title,
+        detectedStyle: activeProject.detectedStyle,
         aspectRatio: activeProject.aspectRatio,
         totalDurationSec: cursor,
         scenes: updatedScenes,
@@ -185,23 +226,21 @@ export function NewProjectView({
   return (
     <div className="space-y-6">
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[#232938] pb-5">
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 min-w-0">
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-white">
-            New Project
+            Documentary Studio
           </h1>
           <p className="text-sm sm:text-base text-slate-400">
-            Generate multi-scene code-driven motion videos and export directly from Canvas.
+            AI adapts map routes, evidence boards, comparisons, stats, and stamps to your topic.
           </p>
         </div>
 
-        {/* Active Model Quick Indicator */}
-        <div className="flex items-center gap-2 rounded-xl bg-[#141821] border border-[#232938] px-3 py-2 self-start sm:self-auto">
+        {/* Active Model Indicator */}
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[#141821] border border-[#232938] px-3 py-2 self-start sm:self-auto max-w-full">
           <Cpu className="h-4 w-4 text-[#8B5CF6] shrink-0" aria-hidden="true" />
-          <div className="min-w-0">
-            <span className="text-xs font-mono text-white truncate block max-w-[180px]">
-              {selectedModel}
-            </span>
-          </div>
+          <span className="text-xs font-mono text-white truncate max-w-[150px] sm:max-w-[180px]">
+            {selectedModel}
+          </span>
           <span
             className={`rounded-md px-2 py-0.5 text-[10px] font-medium whitespace-nowrap ${
               curatedMatch?.tierTone === 'pro'
@@ -214,7 +253,7 @@ export function NewProjectView({
           <button
             type="button"
             onClick={onGoToProfile}
-            className="text-xs font-medium text-[#A5B4FC] hover:text-white underline underline-offset-2 whitespace-nowrap ml-1"
+            className="text-xs font-medium text-[#A5B4FC] hover:text-white underline underline-offset-2 whitespace-nowrap ml-0.5"
           >
             Change
           </button>
@@ -222,8 +261,8 @@ export function NewProjectView({
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Controls & Prompt */}
-        <div className="lg:col-span-5 space-y-5">
+        {/* Left Column: Controls, Mode, Style Direction & Voiceover */}
+        <div className="lg:col-span-5 space-y-5 min-w-0">
           {selectedTemplate && (
             <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#141821] border border-[#6366F1]/40 px-4 py-3">
               <div className="min-w-0">
@@ -243,7 +282,7 @@ export function NewProjectView({
             </div>
           )}
 
-          <section className="rounded-2xl bg-[#141821] border border-[#232938] p-5 space-y-5">
+          <section className="rounded-2xl bg-[#141821] border border-[#232938] p-4 sm:p-5 space-y-5">
             {/* Quick Model Switcher */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -288,7 +327,7 @@ export function NewProjectView({
               </select>
             </div>
 
-            {/* Mode Toggle */}
+            {/* Input Mode Toggle */}
             <div className="space-y-2">
               <span className="block text-xs font-medium text-slate-300">
                 Input Mode
@@ -303,7 +342,7 @@ export function NewProjectView({
                   role="tab"
                   aria-selected={mode === 'describe'}
                   onClick={() => onModeChange('describe')}
-                  className={`min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1] ${
+                  className={`min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1] ${
                     mode === 'describe'
                       ? 'bg-[#1D2333] text-white shadow-sm'
                       : 'text-slate-400 hover:text-white'
@@ -318,7 +357,7 @@ export function NewProjectView({
                   role="tab"
                   aria-selected={mode === 'script'}
                   onClick={() => onModeChange('script')}
-                  className={`min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1] ${
+                  className={`min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1] ${
                     mode === 'script'
                       ? 'bg-[#1D2333] text-white shadow-sm'
                       : 'text-slate-400 hover:text-white'
@@ -330,7 +369,7 @@ export function NewProjectView({
               </div>
             </div>
 
-            {/* Textarea Input */}
+            {/* Topic / Script Input */}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-4">
                 <label
@@ -338,8 +377,8 @@ export function NewProjectView({
                   className="text-xs font-medium text-slate-300"
                 >
                   {mode === 'describe'
-                    ? 'Topic or Video Idea'
-                    : 'Full Voiceover or Caption Script'}
+                    ? 'Documentary Topic or Story Idea'
+                    : 'Full Narration / Script'}
                 </label>
                 <span className="text-xs font-mono tabular-nums text-slate-500">
                   {promptText.length} chars
@@ -353,14 +392,101 @@ export function NewProjectView({
                   onPromptTextChange(e.target.value);
                   if (errorInfo) setErrorInfo(null);
                 }}
-                rows={5}
+                rows={4}
                 placeholder={
                   mode === 'describe'
-                    ? 'Example: Create a 20-second vertical explainer on why local-first apps keep user data private and instant...'
-                    : 'Paste or write your script line by line. Each beat becomes a timed animated scene...'
+                    ? 'Example: Explain the 1971 D.B. Cooper skyjacking, the two main suspect theories, and why the FBI closed the case...'
+                    : 'Paste your documentary narration script here. Gemini will segment it into 6-12 visual scenes...'
                 }
-                className="w-full min-h-[140px] rounded-xl bg-[#0B0D12] border border-[#232938] focus:border-[#6366F1] p-4 text-sm sm:text-base text-white placeholder:text-slate-500 outline-none transition-colors resize-y"
+                className="w-full min-h-[120px] rounded-xl bg-[#0B0D12] border border-[#232938] focus:border-[#6366F1] p-3.5 text-sm text-white placeholder:text-slate-500 outline-none transition-colors resize-y"
               />
+            </div>
+
+            {/* Documentary Style Mode & Custom Creative Direction */}
+            <div className="space-y-3 rounded-xl bg-[#0B0D12] border border-[#232938] p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-200">
+                  <Palette className="h-3.5 w-3.5 text-[#8B5CF6]" aria-hidden="true" />
+                  <span>Visual Style Direction</span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#141821] border border-[#232938] p-1">
+                <button
+                  type="button"
+                  onClick={() => onStyleModeChange('auto')}
+                  aria-pressed={styleMode === 'auto'}
+                  className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    styleMode === 'auto'
+                      ? 'bg-[#6366F1]/20 text-white border border-[#6366F1]/40'
+                      : 'text-slate-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-[#A5B4FC]" aria-hidden="true" />
+                  <span>Auto by Topic</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onStyleModeChange('custom')}
+                  aria-pressed={styleMode === 'custom'}
+                  className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    styleMode === 'custom'
+                      ? 'bg-[#6366F1]/20 text-white border border-[#6366F1]/40'
+                      : 'text-slate-400 hover:text-white border border-transparent'
+                  }`}
+                >
+                  <span>Custom Style</span>
+                </button>
+              </div>
+
+              {/* Quick Style Preset Chips */}
+              <div className="flex flex-wrap gap-1.5">
+                {STYLE_PRESETS.map((preset) => {
+                  const isActive =
+                    styleMode === 'custom' &&
+                    customStyle.trim() === preset.instruction.trim();
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        onStyleModeChange('custom');
+                        onCustomStyleChange(preset.instruction);
+                      }}
+                      className={`min-h-[32px] rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#6366F1]/20 border-[#6366F1] text-white'
+                          : 'bg-[#141821] border-[#232938] text-slate-300 hover:text-white hover:border-[#343D54]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {styleMode === 'custom' ? (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="custom-style-input"
+                    className="block text-[11px] font-medium text-slate-400"
+                  >
+                    Custom Style / Creative Direction
+                  </label>
+                  <textarea
+                    id="custom-style-input"
+                    rows={2}
+                    value={customStyle}
+                    onChange={(e) => onCustomStyleChange(e.target.value)}
+                    placeholder="e.g. Use map routes with crimson pins, CLOSED FILE chapter cards, two-theory comparison boards, and UNCONFIRMED stamps..."
+                    className="w-full rounded-lg bg-[#141821] border border-[#232938] focus:border-[#6366F1] p-2.5 text-xs text-white placeholder:text-slate-500 outline-none resize-y"
+                  />
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Gemini automatically picks the best mix of map routes, case-file boards, comparisons, stats, and stamps for your topic.
+                </p>
+              )}
             </div>
 
             {/* Aspect Ratio Selector */}
@@ -368,7 +494,7 @@ export function NewProjectView({
               <span className="block text-xs font-medium text-slate-300">
                 Aspect Ratio
               </span>
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-3 gap-2">
                 {ASPECT_OPTIONS.map((option) => {
                   const selected = aspectRatio === option.value;
                   return (
@@ -377,7 +503,7 @@ export function NewProjectView({
                       type="button"
                       onClick={() => onAspectRatioChange(option.value)}
                       aria-pressed={selected}
-                      className={`min-h-[52px] flex flex-col sm:flex-row items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1] ${
+                      className={`min-h-[50px] flex flex-col sm:flex-row items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1] ${
                         selected
                           ? 'bg-[#6366F1]/15 border-[#6366F1] text-white'
                           : 'bg-[#0B0D12] border-[#232938] text-slate-400 hover:text-white hover:border-[#343D54]'
@@ -396,6 +522,107 @@ export function NewProjectView({
               </div>
             </div>
 
+            {/* Free Browser AI Voiceover Controls */}
+            <div className="rounded-xl bg-[#0B0D12] border border-[#232938] p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {voiceoverEnabled ? (
+                    <Volume2 className="h-4 w-4 text-emerald-400 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <VolumeX className="h-4 w-4 text-slate-400 shrink-0" aria-hidden="true" />
+                  )}
+                  <div className="min-w-0">
+                    <span className="block text-xs font-medium text-white">
+                      Enable Voiceover
+                    </span>
+                    <span className="block text-[11px] text-slate-400 truncate">
+                      Free browser narration in sync
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={voiceoverEnabled}
+                  disabled={!voiceoverSupported}
+                  onClick={() => {
+                    const next = !voiceoverEnabled;
+                    setVoiceoverEnabled(next);
+                    if (!next) stopSpeaking();
+                  }}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1] ${
+                    voiceoverEnabled
+                      ? 'bg-[#6366F1] border-[#8B5CF6]'
+                      : 'bg-[#1B2130] border-[#2B3347]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                      voiceoverEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {!voiceoverSupported && (
+                <p className="text-[11px] text-amber-300/80">
+                  Voiceover speech synthesis is unavailable on this browser or device.
+                </p>
+              )}
+
+              {voiceoverSupported && voiceoverEnabled && (
+                <div className="space-y-2.5 pt-1 border-t border-[#232938]">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="voiceover-voice-select"
+                      className="block text-[11px] font-medium text-slate-400"
+                    >
+                      Voice
+                    </label>
+                    <select
+                      id="voiceover-voice-select"
+                      value={selectedVoiceURI}
+                      onChange={(e) => setSelectedVoiceURI(e.target.value)}
+                      className="w-full min-h-[40px] rounded-lg bg-[#141821] border border-[#232938] focus:border-[#6366F1] px-3 py-1.5 text-xs text-white outline-none"
+                    >
+                      <option value="">System Default Voice</option>
+                      {voices.map((voice) => (
+                        <option key={voice.voiceURI} value={voice.voiceURI}>
+                          {voice.name} ({voice.lang})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-400">
+                      Speed
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {SPEED_OPTIONS.map((rate) => {
+                        const active = speechRate === rate;
+                        return (
+                          <button
+                            key={rate}
+                            type="button"
+                            onClick={() => setSpeechRate(rate)}
+                            className={`min-h-[34px] px-2.5 py-1 rounded-lg font-mono text-xs tabular-nums border transition-colors ${
+                              active
+                                ? 'bg-[#6366F1]/20 border-[#6366F1] text-white'
+                                : 'bg-[#141821] border-[#232938] text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {rate}x
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Missing Key Alert */}
             {(!hasApiKey || needsKeyPrompt) && (
               <div
@@ -412,7 +639,7 @@ export function NewProjectView({
                       Gemini API key required
                     </p>
                     <p className="text-xs text-amber-200/80">
-                      Save your personal Gemini API key in Profile to generate videos. (ভিডিও তৈরি করতে Profile থেকে আপনার Gemini API key যোগ করুন।)
+                      Save your personal Gemini API key in Profile to generate documentaries. (ডকুমেন্টারি তৈরি করতে Profile থেকে আপনার Gemini API key যোগ করুন।)
                     </p>
                   </div>
                 </div>
@@ -437,7 +664,7 @@ export function NewProjectView({
                     className="h-5 w-5 text-rose-400 shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
-                  <span className="leading-relaxed">{errorInfo.message}</span>
+                  <span className="leading-relaxed break-words">{errorInfo.message}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -466,7 +693,7 @@ export function NewProjectView({
               </div>
             )}
 
-            {/* Generate Video CTA */}
+            {/* Generate Documentary Video CTA */}
             <button
               type="button"
               onClick={handleGenerate}
@@ -476,41 +703,52 @@ export function NewProjectView({
               {isGenerating ? (
                 <>
                   <Loader2 className="h-5 w-5 animate-spin shrink-0" aria-hidden="true" />
-                  <span>Generating Motion Video...</span>
+                  <span>Generating Documentary...</span>
                 </>
               ) : (
                 <>
                   <Clapperboard className="h-5 w-5 shrink-0" aria-hidden="true" />
-                  <span>{activeProject ? 'Regenerate Video' : 'Generate Video'}</span>
+                  <span>
+                    {activeProject
+                      ? 'Regenerate Documentary Video'
+                      : 'Generate Documentary Video'}
+                  </span>
                 </>
               )}
             </button>
           </section>
         </div>
 
-        {/* Right Column: Live Canvas Video Player & Editable Scene Breakdown */}
-        <div className="lg:col-span-7 space-y-5">
+        {/* Right Column: Live Documentary Canvas Player & Scene Timing Editor */}
+        <div className="lg:col-span-7 space-y-5 min-w-0">
           <CanvasVideoPlayer
             key={activeProject?.id ?? 'empty-stage'}
             project={activeProject}
             previewAspectRatio={aspectRatio}
+            isGenerating={isGenerating}
+            voiceoverEnabled={voiceoverSupported && voiceoverEnabled}
+            onSpeakScene={handleSpeakScene}
+            onStopVoiceover={stopSpeaking}
           />
 
-          {activeProject && (
+          {activeProject && !isGenerating && (
             <section
-              aria-label="Scene Timing and Captions"
-              className="rounded-2xl bg-[#141821] border border-[#232938] p-5 space-y-4"
+              aria-label="Documentary Style and Scene Timing"
+              className="rounded-2xl bg-[#141821] border border-[#232938] p-4 sm:p-5 space-y-4"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#232938] pb-3">
-                <div>
-                  <h2 className="font-display text-base font-semibold text-white">
-                    Scene Timing &amp; Captions
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Tweak scene durations or caption text before exporting.
-                  </p>
+              <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#232938] pb-3.5">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display text-base font-semibold text-white">
+                      Scene Timing &amp; Captions
+                    </h2>
+                    <span className="text-xs font-mono text-[#A5B4FC]">
+                      {activeProject.detectedStyle}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400">{activeProject.styleNotes}</p>
                 </div>
-                <span className="text-xs font-mono tabular-nums text-[#A5B4FC]">
+                <span className="text-xs font-mono tabular-nums text-slate-300 shrink-0">
                   Total: {activeProject.totalDurationSec}s
                 </span>
               </div>
@@ -527,12 +765,24 @@ export function NewProjectView({
                       className="py-4 first:pt-0 last:pb-0 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-mono tabular-nums text-[#A5B4FC]">
-                          Scene {String(idx + 1).padStart(2, '0')} · {scene.motionStyle} ·{' '}
-                          {scene.startSec}s–{scene.endSec}s
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
+                          <span className="text-[#A5B4FC]">
+                            Scene {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          <span aria-hidden="true" className="text-slate-600">·</span>
+                          <span className="text-slate-300">{scene.layout}</span>
+                          {scene.stamp && (
+                            <>
+                              <span aria-hidden="true" className="text-slate-600">·</span>
+                              <span className="text-amber-300">{scene.stamp}</span>
+                            </>
+                          )}
+                          <span aria-hidden="true" className="text-slate-600">·</span>
+                          <span className="text-slate-400">
+                            {scene.startSec}s–{scene.endSec}s
+                          </span>
+                        </div>
 
-                        {/* Duration Stepper */}
                         <div className="inline-flex items-center gap-1 rounded-lg bg-[#0B0D12] border border-[#232938] p-0.5">
                           <button
                             type="button"
@@ -541,7 +791,7 @@ export function NewProjectView({
                             }
                             disabled={durationSec <= 2}
                             aria-label={`Decrease scene ${idx + 1} duration`}
-                            className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md text-slate-300 hover:bg-[#1B2130] disabled:opacity-40"
+                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-md text-slate-300 hover:bg-[#1B2130] disabled:opacity-40"
                           >
                             <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -555,7 +805,7 @@ export function NewProjectView({
                             }
                             disabled={durationSec >= 20}
                             aria-label={`Increase scene ${idx + 1} duration`}
-                            className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-md text-slate-300 hover:bg-[#1B2130] disabled:opacity-40"
+                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-md text-slate-300 hover:bg-[#1B2130] disabled:opacity-40"
                           >
                             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -571,7 +821,7 @@ export function NewProjectView({
                           htmlFor={`scene-caption-${scene.id}`}
                           className="block text-[11px] font-medium text-slate-400"
                         >
-                          Synced Caption
+                          Synced Caption / Narration
                         </label>
                         <input
                           id={`scene-caption-${scene.id}`}
@@ -581,7 +831,7 @@ export function NewProjectView({
                             handleSceneUpdate(idx, { caption: e.target.value })
                           }
                           placeholder="Enter synced caption for this scene..."
-                          className="w-full min-h-[40px] rounded-xl bg-[#0B0D12] border border-[#232938] focus:border-[#6366F1] px-3 py-1.5 text-xs sm:text-sm text-white placeholder:text-slate-600 outline-none transition-colors"
+                          className="w-full min-h-[42px] rounded-xl bg-[#0B0D12] border border-[#232938] focus:border-[#6366F1] px-3 py-1.5 text-xs sm:text-sm text-white placeholder:text-slate-600 outline-none transition-colors"
                         />
                       </div>
                     </div>

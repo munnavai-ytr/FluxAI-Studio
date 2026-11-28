@@ -4,6 +4,7 @@ import { useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Copy,
   Cpu,
   Eye,
   EyeOff,
@@ -12,6 +13,7 @@ import {
   Loader2,
   Play,
   Plus,
+  RotateCcw,
   Trash2,
 } from 'lucide-react';
 import {
@@ -33,7 +35,10 @@ interface ProfileViewProps {
   onSelectModel: (modelId: string) => void;
   onStartNewProject: () => void;
   onOpenProject: (project: VideoProject) => void;
+  onDuplicateProject: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void;
+  onClearHistory: () => void;
+  onResetAllData: () => void;
 }
 
 export function ProfileView({
@@ -48,7 +53,10 @@ export function ProfileView({
   onSelectModel,
   onStartNewProject,
   onOpenProject,
+  onDuplicateProject,
   onDeleteProject,
+  onClearHistory,
+  onResetAllData,
 }: ProfileViewProps) {
   const [draftKey, setDraftKey] = useState(apiKey);
   const [showKey, setShowKey] = useState(false);
@@ -64,6 +72,9 @@ export function ProfileView({
     !isPreset ? selectedModel : ''
   );
   const [modelNotice, setModelNotice] = useState<string | null>(null);
+
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [confirmResetApp, setConfirmResetApp] = useState(false);
 
   function handleSaveKey() {
     const trimmed = draftKey.trim();
@@ -150,7 +161,7 @@ export function ProfileView({
           Profile &amp; BYOK Settings
         </h1>
         <p className="text-sm sm:text-base text-slate-400">
-          Manage your local Gemini API key, select a model, and replay saved projects.
+          Manage your local Gemini API key, model preference, and project history.
         </p>
       </header>
 
@@ -160,18 +171,18 @@ export function ProfileView({
         className="rounded-2xl bg-[#141821] border border-[#232938] p-5 sm:p-6 space-y-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <h2 className="font-display text-lg font-semibold text-white">
               Gemini API Key
             </h2>
             <p className="text-xs sm:text-sm text-slate-400">
               Saved only in this browser&apos;s localStorage. Tested against{' '}
-              <span className="font-mono text-slate-300">{selectedModel}</span>.
+              <span className="font-mono text-slate-300 break-all">{selectedModel}</span>.
             </p>
           </div>
 
           <span
-            className={`inline-flex items-center gap-1.5 self-start sm:self-auto rounded-full px-3 py-1 text-xs font-medium border whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 self-start sm:self-auto rounded-full px-3 py-1 text-xs font-medium border whitespace-nowrap shrink-0 ${
               verifiedAt && hasApiKey
                 ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
                 : hasApiKey
@@ -307,7 +318,7 @@ export function ProfileView({
               Free-tier-friendly fast models are listed first. Saved locally in your browser.
             </p>
           </div>
-          <span className="text-xs font-mono text-[#A5B4FC] self-start sm:self-auto">
+          <span className="text-xs font-mono text-[#A5B4FC] self-start sm:self-auto break-all">
             {selectedModel}
           </span>
         </div>
@@ -352,7 +363,6 @@ export function ProfileView({
             );
           })}
 
-          {/* Custom Model Option */}
           <div
             className={`rounded-xl border p-4 space-y-3 transition-colors ${
               customModeOpen
@@ -421,14 +431,59 @@ export function ProfileView({
         aria-label="Project History"
         className="rounded-2xl bg-[#141821] border border-[#232938] p-5 sm:p-6 space-y-5"
       >
-        <div className="flex items-center justify-between gap-4 border-b border-[#232938] pb-4">
-          <h2 className="font-display text-lg font-semibold text-white">
-            Project History
-          </h2>
-          <span className="text-xs font-mono tabular-nums text-slate-400">
-            {projects.length} {projects.length === 1 ? 'project' : 'projects'}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232938] pb-4">
+          <div className="flex items-baseline gap-3">
+            <h2 className="font-display text-lg font-semibold text-white">
+              Project History
+            </h2>
+            <span className="text-xs font-mono tabular-nums text-slate-400">
+              {projects.length} {projects.length === 1 ? 'project' : 'projects'}
+            </span>
+          </div>
+
+          {projects.length > 0 && !confirmClearHistory && (
+            <button
+              type="button"
+              onClick={() => setConfirmClearHistory(true)}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-3 py-1.5 text-xs font-medium text-rose-200 transition-colors whitespace-nowrap"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Clear All</span>
+            </button>
+          )}
         </div>
+
+        {/* Inline Clear All Confirmation */}
+        {confirmClearHistory && projects.length > 0 && (
+          <div
+            role="alertdialog"
+            aria-label="Confirm clear all project history"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-rose-500/10 border border-rose-500/30 p-3.5"
+          >
+            <p className="text-xs sm:text-sm text-rose-100">
+              Delete all {projects.length} saved projects from this browser?
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onClearHistory();
+                  setConfirmClearHistory(false);
+                }}
+                className="min-h-[38px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors"
+              >
+                Confirm Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmClearHistory(false)}
+                className="min-h-[38px] rounded-lg bg-[#1B2130] hover:bg-[#232B3E] border border-[#2B3347] px-3.5 py-1.5 text-xs font-medium text-slate-200 transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
 
         {projects.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 px-4 text-center space-y-4">
@@ -486,14 +541,23 @@ export function ProfileView({
                   </div>
                 </button>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => onOpenProject(project)}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-[#1B2130] hover:bg-[#232B3E] border border-[#2B3347] px-4 py-2 text-xs font-medium text-white transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1]"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-[#1B2130] hover:bg-[#232B3E] border border-[#2B3347] px-3.5 py-2 text-xs font-medium text-white transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1]"
                   >
                     <Play className="h-3.5 w-3.5 text-[#8B5CF6]" aria-hidden="true" />
-                    <span>Open &amp; Play</span>
+                    <span>Open</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDuplicateProject(project.id)}
+                    aria-label={`Duplicate ${project.title}`}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-[#0B0D12] hover:bg-[#1B2130] border border-[#232938] px-3 py-2 text-xs font-medium text-slate-300 hover:text-white transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366F1]"
+                  >
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Duplicate</span>
                   </button>
                   <button
                     type="button"
@@ -506,6 +570,72 @@ export function ProfileView({
                 </div>
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      {/* Reset App / Clear Local Data */}
+      <section
+        aria-label="Reset App Data"
+        className="rounded-2xl bg-[#141821] border border-[#232938] p-5 sm:p-6 space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="font-display text-base font-semibold text-white">
+              Reset App &amp; Clear Local Data
+            </h2>
+            <p className="text-xs text-slate-400">
+              Removes your saved API key, model choice, and project history from this browser.
+            </p>
+          </div>
+
+          {!confirmResetApp && (
+            <button
+              type="button"
+              onClick={() => setConfirmResetApp(true)}
+              className="min-h-[44px] self-start sm:self-auto inline-flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 px-4 py-2 text-xs font-medium text-rose-200 transition-colors whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Reset Local Data</span>
+            </button>
+          )}
+        </div>
+
+        {confirmResetApp && (
+          <div
+            role="alertdialog"
+            aria-label="Confirm reset all local data"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-rose-500/10 border border-rose-500/30 p-3.5"
+          >
+            <p className="text-xs sm:text-sm text-rose-100">
+              This will wipe your API key, model setting, and all saved projects. Continue?
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onResetAllData();
+                  setDraftKey('');
+                  setCustomModeOpen(false);
+                  setCustomModelDraft('');
+                  setConfirmResetApp(false);
+                  setFeedback({
+                    type: 'info',
+                    message: 'All local studio data has been cleared.',
+                  });
+                }}
+                className="min-h-[40px] rounded-lg bg-rose-600 hover:bg-rose-500 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors"
+              >
+                Confirm Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmResetApp(false)}
+                className="min-h-[40px] rounded-lg bg-[#1B2130] hover:bg-[#232B3E] border border-[#2B3347] px-3.5 py-1.5 text-xs font-medium text-slate-200 transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         )}
       </section>

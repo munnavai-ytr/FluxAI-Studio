@@ -2,7 +2,15 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import { DEFAULT_GEMINI_MODEL } from '@/lib/gemini-models';
-import type { VideoProject, VideoScene } from '@/types/studio';
+import type {
+  BoardNode,
+  CameraMotion,
+  ComparisonCard,
+  MapPoint,
+  SceneLayout,
+  VideoProject,
+  VideoScene,
+} from '@/types/studio';
 
 const API_KEY_STORAGE = 'framescript_gemini_api_key';
 const KEY_VERIFIED_AT_STORAGE = 'framescript_gemini_verified_at';
@@ -72,38 +80,69 @@ function normalizeStoredProject(raw: unknown): VideoProject | null {
             : 5);
     cursor = endSec;
 
-    const bg =
-      Array.isArray(sc.bgGradient) && sc.bgGradient.length >= 2
-        ? ([String(sc.bgGradient[0]), String(sc.bgGradient[1])] as [string, string])
-        : (['#0B0D12', '#1B1E3A'] as [string, string]);
+    const rawBg = Array.isArray(sc.bgColors)
+      ? sc.bgColors
+      : Array.isArray(sc.bgGradient)
+        ? sc.bgGradient
+        : null;
+    const bgColors: [string, string] =
+      rawBg && rawBg.length >= 2
+        ? [String(rawBg[0]), String(rawBg[1])]
+        : ['#0B0D12', '#161B2E'];
 
-    const motionStyle =
-      sc.motionStyle === 'kinetic-pop' ||
-      sc.motionStyle === 'slide-zoom' ||
-      sc.motionStyle === 'typewriter-glow' ||
-      sc.motionStyle === 'split-card'
-        ? sc.motionStyle
-        : 'kinetic-pop';
+    const validLayouts: SceneLayout[] = [
+      'map-route',
+      'chapter-card',
+      'comparison-vs',
+      'evidence-board',
+      'stat-stamp',
+      'timeline-flow',
+    ];
+    const layout: SceneLayout =
+      typeof sc.layout === 'string' &&
+      validLayouts.includes(sc.layout as SceneLayout)
+        ? (sc.layout as SceneLayout)
+        : 'chapter-card';
+
+    const validCameras: CameraMotion[] = [
+      'zoom-in',
+      'pan-right',
+      'pan-left',
+      'pulse-focus',
+      'drift',
+    ];
+    const cameraMotion: CameraMotion =
+      typeof sc.cameraMotion === 'string' &&
+      validCameras.includes(sc.cameraMotion as CameraMotion)
+        ? (sc.cameraMotion as CameraMotion)
+        : 'zoom-in';
 
     return {
       id: typeof sc.id === 'string' && sc.id ? sc.id : `scene-${idx + 1}`,
+      layout,
+      chapterLabel:
+        typeof sc.chapterLabel === 'string' ? sc.chapterLabel : undefined,
+      headline: typeof sc.headline === 'string' ? sc.headline : `Scene ${idx + 1}`,
+      subtext: typeof sc.subtext === 'string' ? sc.subtext : '',
+      caption: typeof sc.caption === 'string' ? sc.caption : '',
+      mapPoints: Array.isArray(sc.mapPoints)
+        ? (sc.mapPoints as MapPoint[])
+        : undefined,
+      leftCard:
+        sc.leftCard && typeof sc.leftCard === 'object'
+          ? (sc.leftCard as ComparisonCard)
+          : undefined,
+      rightCard:
+        sc.rightCard && typeof sc.rightCard === 'object'
+          ? (sc.rightCard as ComparisonCard)
+          : undefined,
+      nodes: Array.isArray(sc.nodes) ? (sc.nodes as BoardNode[]) : undefined,
+      bigStat: typeof sc.bigStat === 'string' ? sc.bigStat : undefined,
+      stamp: typeof sc.stamp === 'string' ? sc.stamp : undefined,
+      cameraMotion,
       startSec,
       endSec,
-      headline: typeof sc.headline === 'string' ? sc.headline : `Scene ${idx + 1}`,
-      subtext:
-        typeof sc.subtext === 'string'
-          ? sc.subtext
-          : typeof sc.visualCue === 'string'
-            ? sc.visualCue
-            : '',
-      caption:
-        typeof sc.caption === 'string'
-          ? sc.caption
-          : typeof sc.voiceover === 'string'
-            ? sc.voiceover
-            : '',
-      motionStyle,
-      bgGradient: bg,
+      bgColors,
       accentColor: typeof sc.accentColor === 'string' ? sc.accentColor : '#6366F1',
     };
   });
@@ -115,18 +154,34 @@ function normalizeStoredProject(raw: unknown): VideoProject | null {
 
   return {
     id: typeof item.id === 'string' ? item.id : `proj_${Date.now()}`,
-    title: typeof item.title === 'string' ? item.title : 'Untitled Video',
+    title: typeof item.title === 'string' ? item.title : 'Untitled Documentary',
+    detectedStyle:
+      typeof item.detectedStyle === 'string'
+        ? item.detectedStyle
+        : typeof item.theme === 'string'
+          ? item.theme
+          : 'Documentary Motion',
+    styleNotes:
+      typeof item.styleNotes === 'string'
+        ? item.styleNotes
+        : 'Adaptive documentary visual direction.',
     mode: item.mode === 'script' ? 'script' : 'describe',
     promptText: typeof item.promptText === 'string' ? item.promptText : '',
+    styleMode: item.styleMode === 'custom' ? 'custom' : 'auto',
+    customStyle: typeof item.customStyle === 'string' ? item.customStyle : '',
     aspectRatio,
     totalDurationSec:
       Number.isFinite(Number(item.totalDurationSec)) &&
       Number(item.totalDurationSec) > 0
         ? Number(item.totalDurationSec)
         : cursor,
-    theme: typeof item.theme === 'string' ? item.theme : 'Dark Studio Kinetic',
     scenes,
-    renderCode: typeof item.renderCode === 'string' ? item.renderCode : '',
+    generatedCode:
+      typeof item.generatedCode === 'string'
+        ? item.generatedCode
+        : typeof item.renderCode === 'string'
+          ? item.renderCode
+          : '',
     timestamp:
       typeof item.timestamp === 'string'
         ? item.timestamp
@@ -302,11 +357,59 @@ export function useStudioStorage() {
     notifyListeners();
   }, []);
 
+  const duplicateProject = useCallback((projectId: string) => {
+    try {
+      const current = getSnapshot().projects;
+      const source = current.find((item) => item.id === projectId);
+      if (!source) return;
+      const copy: VideoProject = {
+        ...source,
+        id: `proj_${Date.now()}`,
+        title: source.title.endsWith('(Copy)')
+          ? source.title
+          : `${source.title} (Copy)`,
+        timestamp: new Date().toISOString(),
+        scenes: source.scenes.map((scene) => ({
+          ...scene,
+          bgColors: [...scene.bgColors] as [string, string],
+        })),
+      };
+      const updated = [copy, ...current];
+      window.localStorage.setItem(PROJECTS_STORAGE, JSON.stringify(updated));
+    } catch {
+      // Ignore storage quota issues
+    }
+    notifyListeners();
+  }, []);
+
   const deleteProject = useCallback((projectId: string) => {
     try {
       const current = getSnapshot().projects;
       const updated = current.filter((item) => item.id !== projectId);
       window.localStorage.setItem(PROJECTS_STORAGE, JSON.stringify(updated));
+    } catch {
+      // Ignore storage errors
+    }
+    notifyListeners();
+  }, []);
+
+  const clearProjectHistory = useCallback(() => {
+    try {
+      window.localStorage.removeItem(PROJECTS_STORAGE);
+      window.localStorage.removeItem(LEGACY_PROJECTS_STORAGE);
+    } catch {
+      // Ignore storage errors
+    }
+    notifyListeners();
+  }, []);
+
+  const resetAllLocalData = useCallback(() => {
+    try {
+      window.localStorage.removeItem(API_KEY_STORAGE);
+      window.localStorage.removeItem(KEY_VERIFIED_AT_STORAGE);
+      window.localStorage.removeItem(SELECTED_MODEL_STORAGE);
+      window.localStorage.removeItem(PROJECTS_STORAGE);
+      window.localStorage.removeItem(LEGACY_PROJECTS_STORAGE);
     } catch {
       // Ignore storage errors
     }
@@ -326,6 +429,9 @@ export function useStudioStorage() {
     setSelectedModel,
     addProject,
     updateProject,
+    duplicateProject,
     deleteProject,
+    clearProjectHistory,
+    resetAllLocalData,
   };
 }

@@ -25,7 +25,7 @@ export function HomeView({
             FrameScript Studio
           </h1>
           <p className="text-sm sm:text-base text-slate-400">
-            Pick a code-driven video template to launch in your workspace.
+            Pick a documentary motion template or launch an adaptive video in your studio.
           </p>
         </div>
 
@@ -52,11 +52,11 @@ export function HomeView({
         </button>
       </header>
 
-      {/* Starter Video Templates Grid */}
-      <section aria-label="Starter Video Templates" className="space-y-4">
+      {/* Documentary Video Templates Grid */}
+      <section aria-label="Documentary Video Templates" className="space-y-4">
         <div className="flex items-baseline justify-between gap-4">
           <h2 className="font-display text-lg font-semibold text-white">
-            Starter Templates
+            Documentary Templates
           </h2>
           <span className="text-xs font-mono tabular-nums text-slate-400">
             {STARTER_TEMPLATES.length} templates

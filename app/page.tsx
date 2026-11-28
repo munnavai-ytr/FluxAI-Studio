@@ -10,6 +10,7 @@ import { useStudioStorage } from '@/hooks/use-studio-storage';
 import type {
   AspectRatio,
   InputMode,
+  StyleMode,
   TabId,
   VideoProject,
   VideoTemplate,
@@ -18,10 +19,12 @@ import type {
 export default function StudioAppPage() {
   const [activeTab, setActiveTab] = useState<TabId>('home');
 
-  // Shared New Project workspace state
+  // Shared Documentary Workspace State
   const [mode, setMode] = useState<InputMode>('describe');
   const [promptText, setPromptText] = useState('');
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('9:16');
+  const [styleMode, setStyleMode] = useState<StyleMode>('auto');
+  const [customStyle, setCustomStyle] = useState('');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
   const [selectedTemplate, setSelectedTemplate] = useState<VideoTemplate | null>(null);
   const [activeProject, setActiveProject] = useState<VideoProject | null>(null);
 
@@ -38,33 +41,21 @@ export default function StudioAppPage() {
     setSelectedModel,
     addProject,
     updateProject,
+    duplicateProject,
     deleteProject,
+    clearProjectHistory,
+    resetAllLocalData,
   } = useStudioStorage();
 
   function handleUseTemplate(template: VideoTemplate) {
     setSelectedTemplate(template);
-    setMode('describe');
+    setMode(template.defaultMode);
     setAspectRatio(template.aspectRatio);
     setPromptText(template.starterPrompt);
+    setStyleMode('custom');
+    setCustomStyle(template.styleDirection);
     setActiveProject(null);
     setActiveTab('new-project');
-  }
-
-  function handleModeChange(nextMode: InputMode) {
-    setMode(nextMode);
-    if (selectedTemplate && !activeProject) {
-      const matchesPreviousStarter =
-        promptText.trim() === selectedTemplate.starterPrompt.trim() ||
-        promptText.trim() === selectedTemplate.starterScript.trim() ||
-        promptText.trim() === '';
-      if (matchesPreviousStarter) {
-        setPromptText(
-          nextMode === 'script'
-            ? selectedTemplate.starterScript
-            : selectedTemplate.starterPrompt
-        );
-      }
-    }
   }
 
   function handleClearTemplate() {
@@ -84,10 +75,23 @@ export default function StudioAppPage() {
   function handleOpenProject(project: VideoProject) {
     setMode(project.mode);
     setPromptText(project.promptText);
+    setStyleMode(project.styleMode);
+    setCustomStyle(project.customStyle);
     setAspectRatio(project.aspectRatio);
     setSelectedTemplate(null);
     setActiveProject(project);
     setActiveTab('new-project');
+  }
+
+  function handleResetAllData() {
+    resetAllLocalData();
+    setActiveProject(null);
+    setSelectedTemplate(null);
+    setPromptText('');
+    setMode('describe');
+    setStyleMode('auto');
+    setCustomStyle('');
+    setAspectRatio('16:9');
   }
 
   return (
@@ -98,7 +102,7 @@ export default function StudioAppPage() {
         hasApiKey={hydrated && hasApiKey}
       />
 
-      <main className="flex-1 min-w-0 px-4 py-6 pb-24 sm:px-8 sm:py-8 md:pb-10">
+      <main className="flex-1 min-w-0 px-4 py-6 pb-28 sm:px-8 sm:py-8 md:pb-10">
         <div className="mx-auto max-w-6xl">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
@@ -123,11 +127,15 @@ export default function StudioAppPage() {
                   selectedModel={selectedModel}
                   mode={mode}
                   promptText={promptText}
+                  styleMode={styleMode}
+                  customStyle={customStyle}
                   aspectRatio={aspectRatio}
                   selectedTemplate={selectedTemplate}
                   activeProject={activeProject}
-                  onModeChange={handleModeChange}
+                  onModeChange={setMode}
                   onPromptTextChange={setPromptText}
+                  onStyleModeChange={setStyleMode}
+                  onCustomStyleChange={setCustomStyle}
                   onAspectRatioChange={setAspectRatio}
                   onSelectModel={setSelectedModel}
                   onClearTemplate={handleClearTemplate}
@@ -151,7 +159,10 @@ export default function StudioAppPage() {
                   onSelectModel={setSelectedModel}
                   onStartNewProject={() => setActiveTab('new-project')}
                   onOpenProject={handleOpenProject}
+                  onDuplicateProject={duplicateProject}
                   onDeleteProject={deleteProject}
+                  onClearHistory={clearProjectHistory}
+                  onResetAllData={handleResetAllData}
                 />
               )}
             </motion.div>

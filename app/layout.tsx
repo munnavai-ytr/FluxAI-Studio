@@ -24,20 +24,20 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'FrameScript — Code-Driven AI Video Studio',
+  title: 'FrameScript — Topic-Adaptive Documentary Video Studio',
   description:
-    'Create kinetic typography hooks, tech explainers, and short-form motion reels with your own Gemini API key.',
+    'Create code-driven documentary videos with map routes, evidence boards, two-theory comparisons, bold stats, and kinetic captions using your own Gemini API key.',
   openGraph: {
-    title: 'FrameScript — Code-Driven AI Video Studio',
+    title: 'FrameScript — Topic-Adaptive Documentary Video Studio',
     description:
-      'Create kinetic typography hooks, tech explainers, and short-form motion reels with your own Gemini API key.',
+      'Create code-driven documentary videos with map routes, evidence boards, two-theory comparisons, bold stats, and kinetic captions using your own Gemini API key.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'FrameScript — Code-Driven AI Video Studio',
+    title: 'FrameScript — Topic-Adaptive Documentary Video Studio',
     description:
-      'Create kinetic typography hooks, tech explainers, and short-form motion reels with your own Gemini API key.',
+      'Create code-driven documentary videos with map routes, evidence boards, two-theory comparisons, bold stats, and kinetic captions using your own Gemini API key.',
   },
 };
 
