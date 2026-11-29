@@ -1,127 +1,82 @@
-import type { VideoTemplate } from '@/types/studio';
+import { VideoTemplate } from './types';
 
-export interface StylePresetChip {
-  id: string;
-  label: string;
-  instruction: string;
-}
-
-export const STYLE_PRESETS: StylePresetChip[] = [
+export const VIDEO_TEMPLATES: VideoTemplate[] = [
   {
-    id: 'map-expedition',
-    label: 'Map & Expedition',
-    instruction:
-      'Use dark cartographic map routes with glowing waypoint lines, chapter openers, and geographic distance stats.',
+    id: 'cinematic-launch',
+    title: 'Cinematic Product Reveal',
+    subtitle: 'Dramatic studio lighting with slow-motion macro transitions',
+    category: 'Commercial',
+    aspect: '16:9',
+    duration: '30s',
+    mode: 'idea',
+    starterContent:
+      'A sleek matte-black hardware device emerging from subtle golden rim lighting in a quiet architectural studio. Smooth macro pans reveal brushed aluminum edges and precision dials before settling on a crisp hero silhouette.',
+    gradientClass: 'from-[#1f1c14] via-[#131722] to-[#0d1526]',
+    accentHex: '#F5C451',
   },
   {
-    id: 'case-mystery',
-    label: 'Case File & Mystery',
-    instruction:
-      'Use investigative evidence boards with connected suspect/clue nodes, CLOSED FILE chapter cards, and UNCONFIRMED / CONFIRMED stamps.',
+    id: 'founder-reel',
+    title: 'Founder Story Vertical',
+    subtitle: 'Fast-paced narrative hook built for vertical social feeds',
+    category: 'Storytelling',
+    aspect: '9:16',
+    duration: '30s',
+    mode: 'script',
+    starterContent:
+      '[0:00-0:04] HOOK: Most creators spend six hours editing sixty seconds of video.\n[0:04-0:15] CONFLICT: Show late-night timeline clutter melting into a single focused studio canvas.\n[0:15-0:30] RESOLUTION: Crisp visual scenes assemble automatically from one clean prompt.',
+    gradientClass: 'from-[#182032] via-[#111520] to-[#1d1912]',
+    accentHex: '#60A5FA',
   },
   {
-    id: 'two-theories',
-    label: 'Two-Theory Debate',
-    instruction:
-      'Contrast conflicting narratives using side-by-side comparison-vs boards, key twist stamps, and sharp crimson vs indigo accents.',
+    id: 'editorial-essay',
+    title: 'Midnight Documentary Essay',
+    subtitle: 'Atmospheric b-roll pacing with calm voiceover cadence',
+    category: 'Editorial',
+    aspect: '16:9',
+    duration: '60s',
+    mode: 'script',
+    starterContent:
+      'Scene 1: Rain-slicked city street at dusk, warm amber streetlamps reflecting on asphalt.\nScene 2: Wide shot of an empty observatory dome opening to a clear night sky.\nNarration: Every breakthrough begins in the quiet hours before dawn.',
+    gradientClass: 'from-[#111827] via-[#0f172a] to-[#1e1b18]',
+    accentHex: '#93C5FD',
   },
   {
-    id: 'tech-numbers',
-    label: 'Bold Stats & Expose',
-    instruction:
-      'Lead with oversized stat-stamp callouts, tabular financial/technical numbers, and fast kinetic chapter cuts.',
+    id: 'square-showcase',
+    title: 'Minimalist App Showcase',
+    subtitle: 'Clean square framing ideal for feeds and launch posts',
+    category: 'Product',
+    aspect: '1:1',
+    duration: '15s',
+    mode: 'idea',
+    starterContent:
+      'Minimalist floating glass interface cards sliding smoothly into alignment over an obsidian slate backdrop, accented with warm gold highlights and crisp geometric motion.',
+    gradientClass: 'from-[#1b1a17] via-[#16181f] to-[#121a28]',
+    accentHex: '#FBBF24',
   },
   {
-    id: 'timeline-arc',
-    label: 'Chronological Timeline',
-    instruction:
-      'Build a year-by-year timeline-flow progression with turning point stamps and clean historical chapter cards.',
-  },
-];
-
-export const STARTER_TEMPLATES: VideoTemplate[] = [
-  {
-    id: 'historical-map-mission',
-    title: 'Historical Map & Mission',
-    subtitle: 'Coordinate routes, mission waypoints, and chapter cards over dark cartography.',
-    aspectRatio: '16:9',
-    durationLabel: '40s',
-    category: 'Geography & History',
-    defaultMode: 'describe',
-    starterPrompt:
-      'Trace the 1914 Endurance expedition across the Weddell Sea: departure from South Georgia, ship trapped in pack ice, 800-mile lifeboat crossing, and full crew rescue.',
-    styleDirection:
-      'Dark cartographic map routes with animated waypoint lines, crimson/amber coordinate pins, survival stats, and crisp chapter openers.',
-    visualKind: 'historical-map',
+    id: 'portrait-lookbook',
+    title: 'Architectural Lookbook',
+    subtitle: '4:5 vertical framing for design, fashion, and spatial reels',
+    category: 'Design',
+    aspect: '4:5',
+    duration: '15s',
+    mode: 'idea',
+    starterContent:
+      'Sunlit travertine gallery interior with sharp afternoon shadows moving across raw concrete arches and sculptural bronze forms. Slow dolly-in camera movement.',
+    gradientClass: 'from-[#221d15] via-[#17181d] to-[#131924]',
+    accentHex: '#EAB308',
   },
   {
-    id: 'closed-file-mystery',
-    title: 'Closed File & Mystery',
-    subtitle: 'Investigative evidence boards, connected clues, and UNCONFIRMED stamps.',
-    aspectRatio: '9:16',
-    durationLabel: '36s',
-    category: 'Investigation',
-    defaultMode: 'describe',
-    starterPrompt:
-      'Break down the 1971 D.B. Cooper skyjacking case: boarding Flight 305, the $200,000 ransom demand, the mid-air jump over Washington forests, and the 1980 riverbank cash discovery.',
-    styleDirection:
-      'Case-file investigative mood with CLOSED FILE chapter cards, connected evidence-board nodes, and bold UNCONFIRMED / KEY TWIST stamps.',
-    visualKind: 'closed-file',
-  },
-  {
-    id: 'two-theories-debate',
-    title: 'Two Theories & Debate',
-    subtitle: 'Split comparison boards contrasting official records against rival hypotheses.',
-    aspectRatio: '16:9',
-    durationLabel: '38s',
-    category: 'Analysis & Debate',
-    defaultMode: 'describe',
-    starterPrompt:
-      'Compare the two competing theories behind the Bronze Age Collapse: sudden Sea Peoples invasions versus systemic drought and trade-network failure.',
-    styleDirection:
-      'Split comparison-vs boards with contrasting indigo vs amber accents, evidence nodes, and verdict stamps.',
-    visualKind: 'two-theories',
-  },
-  {
-    id: 'tech-numbers-breakdown',
-    title: 'Tech & Numbers Breakdown',
-    subtitle: 'High-impact tabular metrics, scale reveals, and crisp analytical framing.',
-    aspectRatio: '9:16',
-    durationLabel: '30s',
-    category: 'Tech & Economics',
-    defaultMode: 'describe',
-    starterPrompt:
-      'Explain how a single undersea fiber cable outage in the Red Sea disrupted 25% of Europe-to-Asia data traffic and how global routing recovered in 72 hours.',
-    styleDirection:
-      'Bold stat-stamp callouts, map route chokepoints, network nodes, and fast documentary pacing.',
-    visualKind: 'tech-numbers',
-  },
-  {
-    id: 'timeline-turning-points',
-    title: 'Timeline & Turning Points',
-    subtitle: 'Chronological milestones and pivotal shifts across a multi-year arc.',
-    aspectRatio: '16:9',
-    durationLabel: '42s',
-    category: 'Chronicle',
-    defaultMode: 'describe',
-    starterPrompt:
-      'Chart the 5-year race from the first 1957 Sputnik orbital beep to the 1962 Cuban orbital reconnaissance milestone and 1969 lunar landing.',
-    styleDirection:
-      'Chronological timeline-flow scenes with milestone dates, chapter cards, and CONFIRMED historical stamps.',
-    visualKind: 'timeline-points',
-  },
-  {
-    id: 'investigative-reel',
-    title: 'Deep-Dive Vertical Reel',
-    subtitle: 'Fast-paced 9:16 documentary hook built for high-retention mobile storytelling.',
-    aspectRatio: '9:16',
-    durationLabel: '32s',
-    category: 'Short Documentary',
-    defaultMode: 'describe',
-    starterPrompt:
-      'Tell the true story of how a tiny typo in a 1962 Mariner 1 rocket guidance equation cost $18.5 million in 293 seconds.',
-    styleDirection:
-      'Tight 9:16 documentary chapters, dramatic cost stat-stamps, comparison of intended vs faulty code, and sharp kinetic captions.',
-    visualKind: 'investigative-reel',
+    id: 'kinetic-explainer',
+    title: '60s Concept Explainer',
+    subtitle: 'Structured three-act breakdown for complex ideas',
+    category: 'Education',
+    aspect: '9:16',
+    duration: '60s',
+    mode: 'script',
+    starterContent:
+      'ACT 1 (The Question): Why do light waves bend around gravity?\nACT 2 (Visual Metaphor): A glowing golden grid curving smoothly beneath a dark celestial sphere.\nACT 3 (Takeaway): Space-time geometry guides every photon across the cosmos.',
+    gradientClass: 'from-[#10192b] via-[#151821] to-[#1e1a12]',
+    accentHex: '#60A5FA',
   },
 ];

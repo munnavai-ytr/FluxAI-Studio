@@ -1,6 +1,7 @@
 {
-  "name": "FrameScript",
-  "description": "Code-driven AI video creator studio for kinetic typography, tech explainers, and short-form motion reels.",
+  "name": "JEXRA",
+  "description": "Mobile-first AI video studio powered by your own Gemini API key (BYOK).",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
+
