@@ -2,7 +2,7 @@
 
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 import { getDimensionsForAspect, SceneDocument } from '@/lib/sceneSchema';
-import { ExportErrorInfo, ExportPhase, VideoFps, VideoResolution } from '@/lib/types';
+import { ExportErrorInfo, ExportPhase, ToastItem, VideoFps, VideoResolution } from '@/lib/types';
 import {
   createRendererCache,
   ensureRendererFontsLoaded,
@@ -60,6 +60,7 @@ export interface ExportOptions {
   signal: AbortSignal;
   onProgress: (progress: ExportProgress) => void;
   onError?: (err: ExportErrorInfo) => void;
+  onToast?: (toast: Omit<ToastItem, 'id'>) => void;
 }
 
 export interface DiagnosticDeviceInfo {
@@ -125,10 +126,26 @@ function getBitrateForResolution(res: VideoResolution): number {
     case '480p':
       return 1_800_000;
     case '1080p':
-      return 8_000_000;
+      return 10_000_000;
     case '720p':
     default:
-      return 4_000_000;
+      return 5_000_000;
+  }
+}
+
+async function emitExportToast(
+  toast: Omit<ToastItem, 'id'>,
+  onToast?: (toast: Omit<ToastItem, 'id'>) => void
+): Promise<void> {
+  if (onToast) {
+    onToast(toast);
+    return;
+  }
+  try {
+    const { useAppStore } = await import('@/store/useAppStore');
+    useAppStore.getState().addToast(toast);
+  } catch {
+    // Ignore store access errors in non-browser test contexts
   }
 }
 
@@ -203,23 +220,28 @@ async function findSupportedH264Config(
           'avc1.4d0028', // Main L4.0
         ];
 
-  for (const codec of codecs) {
-    const candidate: VideoEncoderConfig = {
-      codec,
-      width,
-      height,
-      bitrate,
-      framerate: fps,
-      avc: { format: 'avc' },
-    };
+  const bitrateCandidates =
+    bitrate >= 8_000_000 ? [bitrate, Math.round(bitrate * 0.8)] : [bitrate];
 
-    try {
-      const result = await VideoEncoder.isConfigSupported(candidate);
-      if (result.supported) {
-        return result.config ?? candidate;
+  for (const candidateBitrate of bitrateCandidates) {
+    for (const codec of codecs) {
+      const candidate: VideoEncoderConfig = {
+        codec,
+        width,
+        height,
+        bitrate: candidateBitrate,
+        framerate: fps,
+        avc: { format: 'avc' },
+      };
+
+      try {
+        const result = await VideoEncoder.isConfigSupported(candidate);
+        if (result.supported) {
+          return result.config ?? candidate;
+        }
+      } catch {
+        // Try next profile
       }
-    } catch {
-      // Try next profile
     }
   }
 
@@ -279,6 +301,7 @@ interface AttemptContext {
   attemptLabel: string;
   lastFailureReason?: string;
   attemptErrors: ExportErrorInfo[];
+  onToast?: (toast: Omit<ToastItem, 'id'>) => void;
 }
 
 async function encodeViaWorker(
@@ -387,6 +410,42 @@ async function encodeViaWorker(
         settled = true;
         cleanup();
         reject(new DOMException('Export cancelled', 'AbortError'));
+        return;
+      }
+
+      if (msg.type === 'warning') {
+        console.warn('[JEXRA Export Worker Warning]', msg.title, msg.message, msg.failedFamilies);
+        void emitExportToast(
+          {
+            type: 'warning',
+            title: msg.title,
+            message: msg.message,
+            durationMs: 8000,
+          },
+          attemptCtx.onToast
+        );
+        onProgress({
+          engine: 'webcodecs',
+          isRealtimeFallback: false,
+          percent: 0,
+          currentFrame: 0,
+          totalFrames: Math.max(
+            1,
+            Math.ceil(
+              Math.max(0.5, sceneDoc.scenes.reduce((acc, s) => acc + s.duration, 0)) * fps
+            )
+          ),
+          etaSec: Math.max(0.5, sceneDoc.scenes.reduce((acc, s) => acc + s.duration, 0)),
+          width,
+          height,
+          fps,
+          statusMessage: `${msg.title}: ${msg.message}`,
+          attempt: attemptCtx.attempt,
+          totalAttempts: attemptCtx.totalAttempts,
+          attemptLabel: attemptCtx.attemptLabel,
+          lastFailureReason: msg.message,
+          attemptErrors: attemptCtx.attemptErrors,
+        });
         return;
       }
 
@@ -945,17 +1004,80 @@ async function encodeViaMediaRecorderFallback(
 }
 
 export async function exportSceneToVideo(options: ExportOptions): Promise<ExportResult> {
-  const { projectId, sceneDoc, resolution, fps, lowEndMode, signal, onProgress, onError } = options;
+  const { projectId, sceneDoc, resolution, fps, lowEndMode, signal, onProgress, onError, onToast } =
+    options;
 
-  // Enforce Low-end mode caps: max 720p and max 24fps
-  const effectiveResolution: VideoResolution =
-    lowEndMode && resolution === '1080p' ? '720p' : resolution;
+  // Respect explicit resolution choice; low-end mode caps fps at 24fps (and notifies user).
+  let effectiveResolution: VideoResolution = resolution;
   const effectiveFps: VideoFps = lowEndMode ? 24 : fps;
 
-  const rawDims = getDimensionsForAspect(sceneDoc.meta.aspect, effectiveResolution);
-  const width = toEvenDimension(rawDims.width);
-  const height = toEvenDimension(rawDims.height);
-  const bitrate = getBitrateForResolution(effectiveResolution);
+  if (lowEndMode && fps > effectiveFps) {
+    void emitExportToast(
+      {
+        type: 'info',
+        title: 'Low-end mode capped export frame rate',
+        message: `Exporting at ${effectiveFps}fps instead of ${fps}fps to prevent encoder stalls.`,
+      },
+      onToast
+    );
+  }
+
+  let rawDims = getDimensionsForAspect(sceneDoc.meta.aspect, effectiveResolution);
+  let width = toEvenDimension(rawDims.width);
+  let height = toEvenDimension(rawDims.height);
+  let bitrate = getBitrateForResolution(effectiveResolution);
+
+  let h264Config = await findSupportedH264Config(width, height, effectiveFps, bitrate);
+
+  // Only downgrade 1080p -> 720p when WebCodecs actually fails to support a 1080p config.
+  if (
+    effectiveResolution === '1080p' &&
+    !h264Config &&
+    typeof VideoEncoder !== 'undefined' &&
+    typeof VideoEncoder.isConfigSupported === 'function'
+  ) {
+    const fallbackDims = getDimensionsForAspect(sceneDoc.meta.aspect, '720p');
+    const fallbackW = toEvenDimension(fallbackDims.width);
+    const fallbackH = toEvenDimension(fallbackDims.height);
+    const fallbackBitrate = getBitrateForResolution('720p');
+    const fallback720Config = await findSupportedH264Config(
+      fallbackW,
+      fallbackH,
+      effectiveFps,
+      fallbackBitrate
+    );
+    if (fallback720Config) {
+      effectiveResolution = '720p';
+      rawDims = fallbackDims;
+      width = fallbackW;
+      height = fallbackH;
+      bitrate = fallbackBitrate;
+      h264Config = fallback720Config;
+      console.warn(
+        '[JEXRA Export] WebCodecs rejected 1080p H.264 configuration; downgrading export to 720p.'
+      );
+      void emitExportToast(
+        {
+          type: 'warning',
+          title: 'Export downgraded from 1080p to 720p',
+          message:
+            'Your device WebCodecs encoder rejected 1080p H.264 config, so JEXRA stepped down to 720p.',
+        },
+        onToast
+      );
+    }
+  }
+
+  if (h264Config?.bitrate && h264Config.bitrate < bitrate) {
+    void emitExportToast(
+      {
+        type: 'warning',
+        title: 'Export bitrate adjusted for encoder support',
+        message: `Using ${(h264Config.bitrate / 1_000_000).toFixed(1)} Mbps (requested ${(bitrate / 1_000_000).toFixed(1)} Mbps) at ${effectiveResolution}.`,
+      },
+      onToast
+    );
+  }
 
   const totalDuration = Math.max(
     0.5,
@@ -1012,7 +1134,6 @@ export async function exportSceneToVideo(options: ExportOptions): Promise<Export
   // ATTEMPT 1: Worker with current H.264 config
   // -------------------------------------------------------------------------
   const attempt1Label = 'Attempt 1 of 4 — Background worker (H.264)';
-  const h264Config = await findSupportedH264Config(width, height, effectiveFps, bitrate);
 
   if (!hasWorkerSupport) {
     recordFailure(
@@ -1069,6 +1190,7 @@ export async function exportSceneToVideo(options: ExportOptions): Promise<Export
           totalAttempts,
           attemptLabel: attempt1Label,
           attemptErrors: [...attemptErrors],
+          onToast,
         },
         signal,
         onProgress
@@ -1089,7 +1211,15 @@ export async function exportSceneToVideo(options: ExportOptions): Promise<Export
 
   if (!blob) {
     if (signal.aborted) throw new DOMException('Export cancelled', 'AbortError');
-    const attempt2Label = `Attempt 2 of 4 — switching to a safer mode because: ${lastFailureReason}`;
+    void emitExportToast(
+      {
+        type: 'warning',
+        title: 'Using reduced-bitrate fallback mode',
+        message: `Primary ${effectiveResolution} encoder failed (${lastFailureReason || 'unsupported'}). Retrying at ~${(reducedBitrate / 1_000_000).toFixed(1)} Mbps.`,
+      },
+      onToast
+    );
+    const attempt2Label = `Attempt 2 of 4 — switching to a safer mode (${(reducedBitrate / 1_000_000).toFixed(1)} Mbps) because: ${lastFailureReason}`;
     safeSoftwareConfig = await findSafeSoftwareH264Config(
       width,
       height,
@@ -1154,6 +1284,7 @@ export async function exportSceneToVideo(options: ExportOptions): Promise<Export
             attemptLabel: attempt2Label,
             lastFailureReason,
             attemptErrors: [...attemptErrors],
+            onToast,
           },
           signal,
           onProgress
@@ -1507,13 +1638,12 @@ export async function runDiagnosticExport(params: {
   const baseDoc = params.sceneDoc ?? buildDiagnosticSampleScene(resolution, fps);
   const slicedDoc = sliceSceneDocToDuration(baseDoc, 3);
 
-  const effectiveResolution: VideoResolution =
-    lowEndMode && resolution === '1080p' ? '720p' : resolution;
+  let effectiveResolution: VideoResolution = resolution;
   const effectiveFps: VideoFps = lowEndMode ? 24 : fps;
-  const rawDims = getDimensionsForAspect(slicedDoc.meta.aspect, effectiveResolution);
-  const width = toEvenDimension(rawDims.width);
-  const height = toEvenDimension(rawDims.height);
-  const bitrate = getBitrateForResolution(effectiveResolution);
+  let rawDims = getDimensionsForAspect(slicedDoc.meta.aspect, effectiveResolution);
+  let width = toEvenDimension(rawDims.width);
+  let height = toEvenDimension(rawDims.height);
+  let bitrate = getBitrateForResolution(effectiveResolution);
 
   const nav = typeof navigator !== 'undefined'
     ? (navigator as Navigator & { deviceMemory?: number })
@@ -1535,7 +1665,22 @@ export async function runDiagnosticExport(params: {
   let chosenConfig: VideoEncoderConfig | null = candidateConfig;
 
   if (typeof VideoEncoder !== 'undefined' && typeof VideoEncoder.isConfigSupported === 'function') {
-    const found = await findSupportedH264Config(width, height, effectiveFps, bitrate);
+    let found = await findSupportedH264Config(width, height, effectiveFps, bitrate);
+    if (!found && effectiveResolution === '1080p') {
+      const dims720 = getDimensionsForAspect(slicedDoc.meta.aspect, '720p');
+      const w720 = toEvenDimension(dims720.width);
+      const h720 = toEvenDimension(dims720.height);
+      const b720 = getBitrateForResolution('720p');
+      const found720 = await findSupportedH264Config(w720, h720, effectiveFps, b720);
+      if (found720) {
+        effectiveResolution = '720p';
+        rawDims = dims720;
+        width = w720;
+        height = h720;
+        bitrate = b720;
+        found = found720;
+      }
+    }
     const configToCheck = found ?? candidateConfig;
     chosenConfig = configToCheck;
     try {

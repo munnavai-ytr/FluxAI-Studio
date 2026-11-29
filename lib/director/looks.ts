@@ -14,6 +14,8 @@ export interface DirectorLook {
   id: DirectorLookId;
   label: string;
   mood: string;
+  fontFamily: string;
+  displayFontFamily: string;
   kitPaletteIds: Record<DirectorKitShortName, string>;
   customPalette: {
     bg: [string, string];
@@ -60,6 +62,8 @@ export const DIRECTOR_LOOKS: Record<DirectorLookId, DirectorLook> = {
     id: 'midnight',
     label: 'Midnight',
     mood: 'Deep dark night, warm gold & cool blue highlights — tech, focus, finance, reflection',
+    fontFamily: 'Inter',
+    displayFontFamily: 'Plus Jakarta Sans',
     kitPaletteIds: {
       kinetic: 'gold-night',
       infographic: 'dark-slate',
@@ -74,6 +78,8 @@ export const DIRECTOR_LOOKS: Record<DirectorLookId, DirectorLook> = {
     id: 'warm-paper',
     label: 'Warm Paper',
     mood: 'Cream parchment, ink text, terracotta & teal — essays, Islam, history, mindful advice',
+    fontFamily: 'Lora',
+    displayFontFamily: 'Lora',
     kitPaletteIds: {
       kinetic: 'paper',
       infographic: 'cream-pro',
@@ -88,6 +94,8 @@ export const DIRECTOR_LOOKS: Record<DirectorLookId, DirectorLook> = {
     id: 'fresh-day',
     label: 'Fresh Day',
     mood: 'Crisp daylight whites, sage & clean blue — study, productivity, SaaS, tutorials',
+    fontFamily: 'Plus Jakarta Sans',
+    displayFontFamily: 'Plus Jakarta Sans',
     kitPaletteIds: {
       kinetic: 'paper',
       infographic: 'clean-blue',
@@ -102,6 +110,8 @@ export const DIRECTOR_LOOKS: Record<DirectorLookId, DirectorLook> = {
     id: 'bold',
     label: 'Bold',
     mood: 'High-contrast dark stage with electric red/amber/cyan — urgent hooks, debate, motivation',
+    fontFamily: 'Space Grotesk',
+    displayFontFamily: 'Space Grotesk',
     kitPaletteIds: {
       kinetic: 'midnight-red',
       infographic: 'dark-slate',

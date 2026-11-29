@@ -326,6 +326,20 @@ export function assembleWithEditor(input: EditorAssembleInput): EditorAssembleRe
       ];
     }
 
+    if (look.displayFontFamily && look.displayFontFamily !== look.fontFamily) {
+      scene.layers = scene.layers.map((layer) => {
+        if (layer.type !== 'text' || layer.fontFamily) return layer;
+        const weightNum = Number(layer.fontWeight ?? 0);
+        const hasBoldRun = Boolean(
+          layer.runs?.some((r) => Number(r.weight ?? 0) >= 700)
+        );
+        if (weightNum >= 700 || (layer.fontSize ?? 0) >= 52 || hasBoldRun) {
+          return { ...layer, fontFamily: look.displayFontFamily };
+        }
+        return layer;
+      });
+    }
+
     return scene;
   });
 
@@ -385,7 +399,7 @@ export function assembleWithEditor(input: EditorAssembleInput): EditorAssembleRe
         look.customPalette.accent2,
         look.customPalette.text,
       ],
-      fontFamily: 'Inter',
+      fontFamily: look.fontFamily,
       style: 'director',
       look: look.id,
       ...(resolvedCast ? { cast: resolvedCast } : {}),

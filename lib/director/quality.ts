@@ -206,7 +206,7 @@ function measureSceneBoxes(
 export async function runQualityCheck(
   inputDoc: SceneDocument,
   lookId?: DirectorLookId
-): Promise<{ sceneDoc: SceneDocument; fixesCount: number }> {
+): Promise<{ sceneDoc: SceneDocument; fixesCount: number; unresolvedWarnings: string[] }> {
   const resolvedLook = lookId ?? (inputDoc.meta.look as DirectorLookId) ?? 'midnight';
   const look = getLook(resolvedLook);
   const { width: w, height: h } = getDimensionsForAspect(inputDoc.meta.aspect, '480p');
@@ -220,6 +220,7 @@ export async function runQualityCheck(
   const cache = createRendererCache();
 
   let fixesCount = 0;
+  const unresolvedWarnings: string[] = [];
   const checkedScenes: SceneItem[] = [];
 
   for (let i = 0; i < inputDoc.scenes.length; i++) {
@@ -228,7 +229,8 @@ export async function runQualityCheck(
     }
 
     let scene = structuredClone(inputDoc.scenes[i]);
-    const isCustom = getShotId(scene, inputDoc.meta) === 'custom';
+    const shotId = getShotId(scene, inputDoc.meta);
+    const isCustom = shotId === 'custom';
 
     // 1) Fix reading time on custom scenes
     if (isCustom) {
@@ -277,7 +279,7 @@ export async function runQualityCheck(
       }
     }
 
-    // 3) Canvas geometry check (margins & overlaps)
+    // 3) Canvas geometry check (margins & overlaps across ALL scenes)
     if (ctx) {
       const marginX = cw * 0.08;
       const marginY = ch * 0.08;
@@ -335,8 +337,8 @@ export async function runQualityCheck(
           }
         }
 
-        // Check overlaps (custom shots only)
-        if (isCustom && boxes.length > 1) {
+        // Check pairwise text-box overlaps across ALL scenes (both custom and curated library shots)
+        if (boxes.length > 1) {
           for (let a = 0; a < boxes.length; a++) {
             for (let b = a + 1; b < boxes.length; b++) {
               if (boxes[a].layerId === boxes[b].layerId) continue;
@@ -359,28 +361,47 @@ export async function runQualityCheck(
         if (!sceneModified) break;
       }
 
-      // Final verification for custom shots: trim or replace with library fallback if critically broken
-      if (isCustom) {
-        const finalBoxes = measureSceneBoxes(ctx, cache, inputDoc, scene, cw, ch);
-        const severeClip = finalBoxes.some(
-          (box) =>
-            box.x < cw * 0.03 ||
-            box.x + box.w > cw * 0.97 ||
-            box.y < ch * 0.03 ||
-            box.y + box.h > ch * 0.97
-        );
-        let severeOverlap = false;
-        for (let a = 0; a < finalBoxes.length && !severeOverlap; a++) {
-          for (let b = a + 1; b < finalBoxes.length; b++) {
-            if (boxOverlapRatio(finalBoxes[a], finalBoxes[b]) > 0.3) {
-              severeOverlap = true;
-              break;
-            }
+      // Final verification across all scenes:
+      // - Replace critically broken custom shots with library fallback
+      // - Log/flag unresolved severe overlap or clipping on curated library shots
+      const finalBoxes = measureSceneBoxes(ctx, cache, inputDoc, scene, cw, ch);
+      const severeClip = finalBoxes.some(
+        (box) =>
+          box.x < cw * 0.03 ||
+          box.x + box.w > cw * 0.97 ||
+          box.y < ch * 0.03 ||
+          box.y + box.h > ch * 0.97
+      );
+      let severeOverlap = false;
+      const overlapPairs: Array<{ a: string; b: string; ratio: number }> = [];
+      for (let a = 0; a < finalBoxes.length; a++) {
+        for (let b = a + 1; b < finalBoxes.length; b++) {
+          if (finalBoxes[a].layerId === finalBoxes[b].layerId) continue;
+          const ratio = boxOverlapRatio(finalBoxes[a], finalBoxes[b]);
+          if (ratio > 0.3) {
+            severeOverlap = true;
+            overlapPairs.push({
+              a: finalBoxes[a].layerId,
+              b: finalBoxes[b].layerId,
+              ratio: Number(ratio.toFixed(2)),
+            });
           }
         }
-        if (severeClip || severeOverlap) {
+      }
+
+      if (severeClip || severeOverlap) {
+        if (isCustom) {
           scene = buildCustomFallbackScene(scene, inputDoc, resolvedLook, i);
           fixesCount += 1;
+        } else {
+          const warning = `Scene ${i + 1} (${shotId}) still has ${[
+            severeClip ? 'severe clipping' : '',
+            severeOverlap ? `severe overlap (${overlapPairs.map((p) => `${p.a}/${p.b}:${p.ratio}`).join(', ')})` : '',
+          ]
+            .filter(Boolean)
+            .join(' & ')} after auto-adjustment.`;
+          unresolvedWarnings.push(warning);
+          console.warn('[JEXRA Quality] Unresolved layout issue on curated shot:', warning);
         }
       }
     }
@@ -402,5 +423,6 @@ export async function runQualityCheck(
       scenes: checkedScenes,
     },
     fixesCount,
+    unresolvedWarnings,
   };
 }

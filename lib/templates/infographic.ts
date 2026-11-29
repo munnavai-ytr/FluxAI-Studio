@@ -1,3 +1,4 @@
+import { ICON_PATHS } from '@/src/lib/renderer';
 import { SceneItem, SceneLayer } from '@/lib/sceneSchema';
 import {
   clampStr,
@@ -10,11 +11,7 @@ import {
   TemplateBuildContext,
 } from './shared';
 
-const VALID_ICONS = new Set([
-  'ear', 'mic', 'play', 'star', 'check', 'cross', 'bulb', 'clock', 'book',
-  'heart', 'lock', 'moon', 'chart', 'user', 'phone', 'globe', 'arrow',
-  'target', 'trophy', 'fire', 'sparkles', 'warning', 'question', 'coin',
-]);
+const VALID_ICONS = new Set(Object.keys(ICON_PATHS));
 
 function pickIcon(raw: unknown, fallback: string): string {
   if (typeof raw === 'string') {

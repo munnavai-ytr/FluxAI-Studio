@@ -6,7 +6,9 @@ import type { ExportPhase } from '@/lib/types';
 import {
   AnyImageSource,
   createRendererCache,
+  RENDERER_FONTS_CSS_URL,
   renderFrame,
+  WORKER_FONT_CACHE_NAME,
 } from '@/src/lib/renderer';
 
 export interface WorkerStartMessage {
@@ -46,6 +48,13 @@ export type WorkerOutboundMessage =
       frameIndex: number;
       errorName: string;
       message: string;
+    }
+  | {
+      type: 'warning';
+      code: 'font-load-failed';
+      title: string;
+      message: string;
+      failedFamilies: string[];
     };
 
 class WorkerPhaseError extends Error {
@@ -77,48 +86,222 @@ function toWorkerPhaseError(
 let cancelled = false;
 let activeReject: ((err: Error) => void) | null = null;
 
-async function tryLoadWorkerFonts(): Promise<void> {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-  const fontSet = (self as unknown as { fonts?: FontFaceSet }).fonts;
-  if (!fontSet || typeof FontFace === 'undefined') return;
+interface WorkerFontLoadResult {
+  loadedFamilies: Set<string>;
+  failedFamilies: string[];
+  errorMessage?: string;
+}
+
+function collectRequiredFontFamilies(sceneDoc: SceneDocument): Set<string> {
+  const required = new Set<string>(['Inter']);
+  if (sceneDoc.meta.fontFamily) {
+    required.add(sceneDoc.meta.fontFamily.trim());
+  }
+
+  let hasBengali = false;
+  let hasDevanagari = false;
+  let hasArabic = false;
+
+  for (const scene of sceneDoc.scenes) {
+    const checkText = (txt?: string) => {
+      if (!txt) return;
+      if (/[\u0980-\u09FF]/.test(txt)) hasBengali = true;
+      if (/[\u0900-\u097F]/.test(txt)) hasDevanagari = true;
+      if (/[\u0600-\u06FF]/.test(txt)) hasArabic = true;
+    };
+    for (const layer of scene.layers) {
+      if (layer.fontFamily) required.add(layer.fontFamily.trim());
+      checkText(layer.text);
+      if (layer.runs) {
+        for (const run of layer.runs) checkText(run.text);
+      }
+    }
+  }
+
+  if (hasBengali || sceneDoc.meta.language === 'bn') {
+    required.add('Noto Sans Bengali');
+    required.add('Hind Siliguri');
+  }
+  if (hasDevanagari || sceneDoc.meta.language === 'hi') {
+    required.add('Noto Sans Devanagari');
+  }
+  if (hasArabic || sceneDoc.meta.language === 'ar') {
+    required.add('Noto Naskh Arabic');
+  }
+
+  return required;
+}
+
+async function fetchWithRetry(
+  url: string,
+  firstTimeoutMs = 8000,
+  retryTimeoutMs = 15000
+): Promise<Response> {
+  const attemptFetch = async (timeoutMs: number): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} ${res.statusText}`.trim());
+      }
+      return res;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const cssUrl =
-      'https://fonts.googleapis.com/css2?family=Atma:wght@400;500;600;700&family=Hind+Siliguri:wght@600;700&family=Inter:wght@400;600;700;800&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap';
-    const res = await fetch(cssUrl, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) return;
-    const css = await res.text();
-
-    const blocks = css.matchAll(/@font-face\s*\{([^}]+)\}/g);
-    const loads: Promise<FontFace>[] = [];
-    for (const match of blocks) {
-      const body = match[1];
-      const familyMatch = body.match(/font-family:\s*['"]?([^;'"]+)['"]?/i);
-      const weightMatch = body.match(/font-weight:\s*(\d+)/i);
-      const styleMatch = body.match(/font-style:\s*([a-z]+)/i);
-      const rangeMatch = body.match(/unicode-range:\s*([^;]+)/i);
-      const urlMatch = body.match(/url\((https:\/\/[^)]+\.woff2)\)/i);
-      if (familyMatch && urlMatch) {
-        const ff = new FontFace(familyMatch[1].trim(), `url(${urlMatch[1]})`, {
-          weight: weightMatch ? weightMatch[1] : '400',
-          style: styleMatch ? styleMatch[1] : 'normal',
-          ...(rangeMatch ? { unicodeRange: rangeMatch[1].trim() } : {}),
-        });
-        fontSet.add(ff);
-        loads.push(ff.load());
-      }
-      if (loads.length >= 96) break;
-    }
-    await Promise.allSettled(loads);
-    if ('ready' in fontSet) {
-      await fontSet.ready.catch(() => undefined);
-    }
-  } catch {
-    // Fallback cleanly to built-in system fonts when offline
+    return await attemptFetch(firstTimeoutMs);
+  } catch (firstErr) {
+    console.warn(
+      `[JEXRA Export Worker] Font fetch attempt 1 failed for ${url}; retrying with ${retryTimeoutMs}ms timeout:`,
+      firstErr
+    );
+    return await attemptFetch(retryTimeoutMs);
   }
+}
+
+async function tryLoadWorkerFonts(sceneDoc: SceneDocument): Promise<WorkerFontLoadResult> {
+  const fontSet = (self as unknown as { fonts?: FontFaceSet }).fonts;
+  if (!fontSet || typeof FontFace === 'undefined') {
+    return {
+      loadedFamilies: new Set<string>(),
+      failedFamilies: ['FontFace API unavailable'],
+      errorMessage: 'Web Worker FontFace API is unavailable in this browser.',
+    };
+  }
+
+  const requiredFamilies = collectRequiredFontFamilies(sceneDoc);
+  const loadedFamilies = new Set<string>();
+  const failedFamilySet = new Set<string>();
+
+  let cache: Cache | null = null;
+  if (typeof caches !== 'undefined') {
+    try {
+      cache = await caches.open(WORKER_FONT_CACHE_NAME);
+    } catch (err) {
+      console.warn('[JEXRA Export Worker] Could not open font CacheStorage:', err);
+    }
+  }
+
+  const cssUrl = RENDERER_FONTS_CSS_URL;
+  let css = '';
+
+  try {
+    const cachedCss = cache ? await cache.match(cssUrl) : undefined;
+    if (cachedCss && cachedCss.ok) {
+      css = await cachedCss.text();
+    } else {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        throw new Error('Browser is offline and font stylesheet is not yet cached.');
+      }
+      const res = await fetchWithRetry(cssUrl, 8000, 15000);
+      css = await res.clone().text();
+      if (cache) {
+        await cache.put(cssUrl, res).catch((putErr) => {
+          console.warn('[JEXRA Export Worker] Failed to cache font CSS:', putErr);
+        });
+      }
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[JEXRA Export Worker] Failed to load Google Fonts CSS after retry:', err);
+    return {
+      loadedFamilies,
+      failedFamilies: Array.from(requiredFamilies),
+      errorMessage: msg,
+    };
+  }
+
+  const blocks = css.matchAll(/@font-face\s*\{([^}]+)\}/g);
+  interface FontFaceTask {
+    family: string;
+    url: string;
+    weight: string;
+    style: string;
+    unicodeRange?: string;
+  }
+
+  const tasks: FontFaceTask[] = [];
+  for (const match of blocks) {
+    const body = match[1];
+    const familyMatch = body.match(/font-family:\s*['"]?([^;'"]+)['"]?/i);
+    const weightMatch = body.match(/font-weight:\s*(\d+)/i);
+    const styleMatch = body.match(/font-style:\s*([a-z]+)/i);
+    const rangeMatch = body.match(/unicode-range:\s*([^;]+)/i);
+    const urlMatch = body.match(/url\((https:\/\/[^)]+\.woff2)\)/i);
+    if (familyMatch && urlMatch) {
+      tasks.push({
+        family: familyMatch[1].trim(),
+        url: urlMatch[1],
+        weight: weightMatch ? weightMatch[1] : '400',
+        style: styleMatch ? styleMatch[1] : 'normal',
+        unicodeRange: rangeMatch ? rangeMatch[1].trim() : undefined,
+      });
+    }
+    if (tasks.length >= 240) break;
+  }
+
+  const batchSize = 16;
+  for (let i = 0; i < tasks.length; i += batchSize) {
+    const batch = tasks.slice(i, i + batchSize);
+    await Promise.all(
+      batch.map(async (task) => {
+        try {
+          let fontBuffer: ArrayBuffer;
+          const cachedFont = cache ? await cache.match(task.url) : undefined;
+          if (cachedFont && cachedFont.ok) {
+            fontBuffer = await cachedFont.arrayBuffer();
+          } else {
+            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+              throw new Error(`Offline with uncached font file (${task.family})`);
+            }
+            const res = await fetchWithRetry(task.url, 8000, 15000);
+            if (cache) {
+              await cache.put(task.url, res.clone()).catch(() => undefined);
+            }
+            fontBuffer = await res.arrayBuffer();
+          }
+
+          const ff = new FontFace(task.family, fontBuffer, {
+            weight: task.weight,
+            style: task.style,
+            ...(task.unicodeRange ? { unicodeRange: task.unicodeRange } : {}),
+          });
+          fontSet.add(ff);
+          await ff.load();
+          loadedFamilies.add(task.family);
+        } catch (err) {
+          console.error(
+            `[JEXRA Export Worker] FontFace load failed for "${task.family}" (${task.url}):`,
+            err
+          );
+          failedFamilySet.add(task.family);
+        }
+      })
+    );
+  }
+
+  if ('ready' in fontSet) {
+    await fontSet.ready.catch((err) => {
+      console.warn('[JEXRA Export Worker] fontSet.ready rejected:', err);
+    });
+  }
+
+  const missingRequired = Array.from(requiredFamilies).filter(
+    (fam) => !loadedFamilies.has(fam)
+  );
+  for (const fam of failedFamilySet) {
+    if (requiredFamilies.has(fam) && !missingRequired.includes(fam)) {
+      missingRequired.push(fam);
+    }
+  }
+
+  return {
+    loadedFamilies,
+    failedFamilies: missingRequired,
+  };
 }
 
 function waitInterruptible(ms: number): Promise<void> {
@@ -162,7 +345,20 @@ self.onmessage = async (event: MessageEvent<WorkerInboundMessage>) => {
 
   try {
     currentPhase = 'configure';
-    await tryLoadWorkerFonts();
+    const fontReport = await tryLoadWorkerFonts(sceneDoc);
+    if (fontReport.failedFamilies.length > 0 || fontReport.errorMessage) {
+      const famList = fontReport.failedFamilies.join(', ') || 'Custom fonts';
+      const detail = fontReport.errorMessage
+        ? ` (${fontReport.errorMessage})`
+        : '';
+      self.postMessage({
+        type: 'warning',
+        code: 'font-load-failed',
+        title: 'Export fonts could not be fully loaded',
+        message: `Could not load ${famList} inside the export worker${detail}. Exported video may fall back to system fonts.`,
+        failedFamilies: fontReport.failedFamilies,
+      } satisfies WorkerOutboundMessage);
+    }
 
     if (cancelled) {
       self.postMessage({ type: 'cancelled' } satisfies WorkerOutboundMessage);

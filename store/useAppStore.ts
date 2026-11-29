@@ -37,7 +37,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   backupEnabled: true,
   retryCount: 2,
   fallbackOrder: [],
-  defaultResolution: '720p',
+  defaultResolution: '1080p',
   defaultFps: 24,
   lowEndMode: false,
   lowEndAutoDetected: false,

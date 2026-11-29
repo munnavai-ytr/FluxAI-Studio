@@ -97,7 +97,7 @@ export function PreviewPlayer({
       // Cap effective pixel density / scale for low-end devices
       const dprCap =
         typeof window !== 'undefined'
-          ? Math.min(lowEndMode ? 1 : 1.5, window.devicePixelRatio || 1)
+          ? Math.min(lowEndMode ? 1 : 2, window.devicePixelRatio || 1)
           : 1;
       const scale = lowEndMode ? 0.65 * dprCap : Math.min(1, 0.85 * dprCap);
       const targetW = Math.max(2, Math.round((sceneDoc.meta.width * scale) / 2) * 2);
