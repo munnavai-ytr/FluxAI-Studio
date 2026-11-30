@@ -60,7 +60,11 @@ const DEFAULT_DRAFT: NewProjectDraft = {
   style: 'director',
   paletteId: '',
   pace: 'normal',
+  generationMode: 'json',
+  styleDirection: '',
   generatedScene: null,
+  generatedCodeHtml: null,
+  generatedCodeDuration: 30,
   generatedModelUsed: null,
 };
 
@@ -351,7 +355,20 @@ export const useAppStore = create<AppState>((set, get) => ({
           sceneObj.pace === 'calm' || sceneObj.pace === 'fast' || sceneObj.pace === 'normal'
             ? sceneObj.pace
             : 'normal',
+        generationMode:
+          sceneObj.generationMode === 'code' || (typeof sceneObj.generatedCodeHtml === 'string' && !parsedGenerated?.success)
+            ? 'code'
+            : 'json',
+        styleDirection:
+          typeof sceneObj.styleDirection === 'string' ? sceneObj.styleDirection : '',
         generatedScene: parsedGenerated?.success ? parsedGenerated.data : null,
+        generatedCodeHtml:
+          typeof sceneObj.generatedCodeHtml === 'string' ? sceneObj.generatedCodeHtml : null,
+        generatedCodeDuration:
+          typeof sceneObj.generatedCodeDuration === 'number' &&
+          Number.isFinite(sceneObj.generatedCodeDuration)
+            ? sceneObj.generatedCodeDuration
+            : 30,
         generatedModelUsed:
           typeof sceneObj.generatedModelUsed === 'string'
             ? sceneObj.generatedModelUsed

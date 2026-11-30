@@ -69,6 +69,7 @@ export interface GenerateDirectorInput {
   style?: VideoStyleId;
   paletteId?: string;
   pace?: VideoPace;
+  styleDirection?: string;
   wantNarration?: boolean;
   model?: string;
   signal?: AbortSignal;
@@ -265,6 +266,7 @@ function buildDirectorSystemPrompt(params: {
   wantNarration: boolean;
   aspect: AspectRatio;
   includeLookAndCast: boolean;
+  styleDirection?: string;
 }): string {
   const narrationRule = params.wantNarration
     ? '- Include concise "n" (short voice-over sentence) on each shot.'
@@ -284,13 +286,23 @@ function buildDirectorSystemPrompt(params: {
   "shots": [ { "k": "<kit>.<template>"|"custom", "s"?: { ... }, "c"?: { ... }${params.wantNarration ? ', "n"?: "..."' : ''} } ]
 }`;
 
-  return `You are JEXRA's AI Video Director (director + scriptwriter + storyboard artist + editor).
-Build ONE cohesive ${params.aspect} video that MIXES shots across different kits for visual variety (kinetic, infographic, lineart, whiteboard, screencast, character, plus optional custom).
-NEVER use the same shot twice in a row or the same kit 3 times in a row.
+  const customDirectionNote = params.styleDirection?.trim()
+    ? `\nUSER CREATIVE DIRECTION (follow closely for mood, pacing, and visual framing):\n"${params.styleDirection.trim()}"`
+    : '';
+
+  return `WHO YOU ARE & WHY YOU ARE HERE:
+You are JEXRA's Lead Creative & Documentary Director (director + visual essayist + motion editor).
+Your job is to transform the user's topic or script into a gripping, high-retention ${params.aspect} motion-graphics documentary that feels hand-crafted—never generic slides.
+
+HOW TO DIRECT VISUAL STORYTELLING:
+- Adapt visual tone, pacing, look, and shot selection dynamically to match the subject (e.g. investigative case-file reveals, map routes & geographic journeys, chapter cards, two-theory split comparisons, bold evidence stamps like CONFIRMED / UNCONFIRMED, stat breakdowns, or character-led explainers).
+- Mix shots across different kits (kinetic, infographic, lineart, whiteboard, screencast, character, plus selective "custom" compositions) so every beat feels visually distinct.
+- NEVER use the same shot twice in a row or the same kit 3 times in a row.
+- When the topic benefits from bespoke documentary diagrams (map paths, dossier cards, split evidence boards, stamps), craft clean "custom" shots (<= 25% of total shots) within safe margins.${customDirectionNote}
 
 ${topFields}
 
-LOOKS (pick ONE that fits the topic mood):
+LOOKS (pick ONE that fits the topic mood and creative direction):
 ${looksForPrompt()}
 
 ${catalogForPrompt()}
@@ -302,6 +314,7 @@ RULES:
 - Use **double asterisks** around 1-2 focal words in kinetic/infographic/lineart/whiteboard headlines.
 - If using any "character.*" shot, define 1-3 characters in "cast" with distinct colors and reference their exact "id" in character slots.
 - Use "custom" sparingly (<= 25% of shots) only when bespoke composition shines; prefer library shots for clean speed.
+- Strictly return valid JSON matching the exact schema above — never include commentary or markdown fences.
 - ${
     params.isScript
       ? 'Script provided: cover the script faithfully in order across the shots without inventing unrelated claims.'
@@ -610,12 +623,16 @@ export async function generateWithDirector(
         wantNarration,
         aspect: input.aspect,
         includeLookAndCast: true,
+        styleDirection: input.styleDirection,
       });
 
       const blueprintPrompt = [
         `Title Hint: ${input.title || 'Auto-generate a crisp short title'}`,
         `Aspect Ratio: ${input.aspect}`,
         `Target Duration: ~${analysis.targetSeconds}s (${analysis.shotCount} shots)`,
+        ...(input.styleDirection?.trim()
+          ? [`Creative Style Direction: ${input.styleDirection.trim()}`]
+          : []),
         `Content:\n${analysis.sourceText}`,
       ].join('\n\n');
 
@@ -683,10 +700,16 @@ export async function generateWithDirector(
         });
 
         const outlineRes = await callGemini(
-          `Create a ${numChunks}-section outline totaling ~${analysis.targetSeconds}s for:\n${analysis.sourceText}`,
+          [
+            `Create a ${numChunks}-section outline totaling ~${analysis.targetSeconds}s.`,
+            ...(input.styleDirection?.trim()
+              ? [`Creative Style Direction: ${input.styleDirection.trim()}`]
+              : []),
+            `Content:\n${analysis.sourceText}`,
+          ].join('\n\n'),
           {
             model: input.model,
-            systemInstruction: `Return ONLY valid JSON: { "t": "Title", "lang": "${analysis.language}", "look": "midnight"|"warm-paper"|"fresh-day"|"bold", "cast"?: [...], "sections": [{ "title": "...", "seconds": 15..25 }] }. LOOKS:\n${looksForPrompt()}`,
+            systemInstruction: `You are JEXRA's Lead Creative & Documentary Director. Return ONLY valid JSON: { "t": "Title", "lang": "${analysis.language}", "look": "midnight"|"warm-paper"|"fresh-day"|"bold", "cast"?: [...], "sections": [{ "title": "...", "seconds": 15..25 }] }. LOOKS:\n${looksForPrompt()}`,
             thinkingBudget: 0,
             temperature: 0.7,
             maxOutputTokens: 1024,
@@ -726,6 +749,7 @@ export async function generateWithDirector(
         wantNarration,
         aspect: input.aspect,
         includeLookAndCast: false,
+        styleDirection: input.styleDirection,
       });
 
       let completedChunks = 0;
@@ -739,6 +763,9 @@ export async function generateWithDirector(
         const prompt = [
           `Video Title: "${resolvedTitle}" | Section ${sIdx + 1}/${sections.length}: "${sec.title}"`,
           `Look: ${lookId} | Language: ${resolvedLang}`,
+          ...(input.styleDirection?.trim()
+            ? [`Creative Style Direction: ${input.styleDirection.trim()}`]
+            : []),
           ...(resolvedCast
             ? [`Cast IDs: ${resolvedCast.map((c) => `${c.id}(${c.name})`).join(', ')}`]
             : []),

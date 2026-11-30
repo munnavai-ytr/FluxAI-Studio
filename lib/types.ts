@@ -4,6 +4,7 @@ import type { VideoPace, VideoStyleId } from './styles';
 export type AspectRatio = '9:16' | '16:9' | '1:1' | '4:5';
 export type DurationPreset = 'auto' | '15s' | '30s' | '60s' | 'custom';
 export type ProjectMode = 'idea' | 'script' | 'upload';
+export type GenerationMode = 'json' | 'code';
 export type ProjectStatus = 'draft' | 'queued' | 'processing' | 'ready' | 'failed';
 export type KeyType = 'free' | 'paid';
 export type VideoResolution = '480p' | '720p' | '1080p';
@@ -31,7 +32,11 @@ export interface ProjectSceneData {
   style?: VideoStyleId;
   paletteId?: string;
   pace?: VideoPace;
+  generationMode?: GenerationMode;
+  styleDirection?: string;
   generatedScene?: SceneDocument;
+  generatedCodeHtml?: string;
+  generatedCodeDuration?: number;
   generatedModelUsed?: string;
 }
 
@@ -170,6 +175,10 @@ export interface NewProjectDraft {
   style?: VideoStyleId;
   paletteId?: string;
   pace?: VideoPace;
+  generationMode: GenerationMode;
+  styleDirection: string;
   generatedScene: SceneDocument | null;
+  generatedCodeHtml?: string | null;
+  generatedCodeDuration?: number;
   generatedModelUsed: string | null;
 }

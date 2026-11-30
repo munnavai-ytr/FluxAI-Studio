@@ -18,6 +18,13 @@ import { VideoPace } from '@/lib/styles';
 
 export type { GenerationStage, GenerationProgress, VideoPlan };
 export type GenerateVideoInput = GenerateDirectorInput;
+export {
+  generateCodeVideoProject,
+  editCodeVideoWithAi,
+  instrumentCodeHtmlForPreview,
+  buildFallbackCodeHtml,
+} from './codeVideoGenerator';
+export type { GenerateCodeVideoResult } from './codeVideoGenerator';
 
 function extractJsonString(raw: string): string {
   const trimmed = raw.trim();

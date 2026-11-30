@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Download,
   Maximize2,
   Minimize2,
@@ -11,6 +12,8 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { SceneDocument } from '@/lib/sceneSchema';
+import type { AspectRatio, GenerationMode } from '@/lib/types';
+import { instrumentCodeHtmlForPreview } from '@/services/codeVideoGenerator';
 import {
   AnyImageSource,
   createRendererCache,
@@ -23,10 +26,16 @@ import { ExportModal } from './ExportModal';
 
 interface PreviewPlayerProps {
   projectId?: string;
-  sceneDoc: SceneDocument;
+  generationMode?: GenerationMode;
+  sceneDoc?: SceneDocument | null;
+  codeHtml?: string | null;
+  codeTitle?: string;
+  codeAspect?: AspectRatio;
+  codeDurationSec?: number;
   currentTime: number;
   onTimeChange: (timeSec: number) => void;
   onExportSaved?: () => void;
+  onSwitchToJsonMode?: () => void;
 }
 
 function formatTime(sec: number): string {
@@ -39,18 +48,32 @@ function formatTime(sec: number): string {
 
 export function PreviewPlayer({
   projectId,
+  generationMode = 'json',
   sceneDoc,
+  codeHtml,
+  codeTitle = 'Visual Story',
+  codeAspect = '9:16',
+  codeDurationSec = 30,
   currentTime,
   onTimeChange,
   onExportSaved,
+  onSwitchToJsonMode,
 }: PreviewPlayerProps) {
+  const isCodeMode = generationMode === 'code';
   const lowEndMode = useAppStore((s) => s.settings.lowEndMode);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const cacheRef = useRef(createRendererCache());
   const imagesRef = useRef<Map<string, AnyImageSource>>(new Map());
+  const codeElapsedRef = useRef(0);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isCodePlaying, setIsCodePlaying] = useState(true);
+  const [iframeRunKey, setIframeRunKey] = useState(0);
+  const [codeElapsedSec, setCodeElapsedSec] = useState(0);
+  const [codeRuntimeError, setCodeRuntimeError] = useState<string | null>(null);
   const [loop, setLoop] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [assetsReady, setAssetsReady] = useState(false);
@@ -61,17 +84,31 @@ export function PreviewPlayer({
     timeRef.current = currentTime;
   }, [currentTime]);
 
-  const totalDuration = useMemo(
-    () =>
-      Math.max(
-        0.5,
-        sceneDoc.scenes.reduce((acc, s) => acc + s.duration, 0)
-      ),
-    [sceneDoc]
+  const safeCodeDuration = useMemo(
+    () => Math.max(4, Math.min(180, Math.round(codeDurationSec || 30))),
+    [codeDurationSec]
   );
 
-  // Load Google fonts & IndexedDB scene images before drawing
+  const instrumentedCodeHtml = useMemo(() => {
+    if (!isCodeMode || !codeHtml) return '';
+    return instrumentCodeHtmlForPreview(codeHtml, {
+      title: codeTitle,
+      durationSec: safeCodeDuration,
+    });
+  }, [isCodeMode, codeHtml, codeTitle, safeCodeDuration]);
+
+  const totalDuration = useMemo(() => {
+    if (isCodeMode) return safeCodeDuration;
+    if (!sceneDoc || sceneDoc.scenes.length === 0) return 0.5;
+    return Math.max(
+      0.5,
+      sceneDoc.scenes.reduce((acc, s) => acc + s.duration, 0)
+    );
+  }, [isCodeMode, safeCodeDuration, sceneDoc]);
+
+  // Load Google fonts & IndexedDB scene images before drawing JSON scenes
   useEffect(() => {
+    if (isCodeMode || !sceneDoc) return;
     let active = true;
     Promise.all([
       ensureRendererFontsLoaded(),
@@ -82,10 +119,11 @@ export function PreviewPlayer({
     return () => {
       active = false;
     };
-  }, [sceneDoc]);
+  }, [isCodeMode, sceneDoc]);
 
   const drawAtTime = useCallback(
     (t: number) => {
+      if (isCodeMode || !sceneDoc) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         return;
       }
@@ -114,31 +152,91 @@ export function PreviewPlayer({
         lowEndMode,
       });
     },
-    [sceneDoc, lowEndMode]
+    [isCodeMode, sceneDoc, lowEndMode]
   );
 
   // Instant redraw whenever sceneDoc, currentTime, or assetsReady updates while paused
   useEffect(() => {
-    if (!assetsReady) return;
+    if (isCodeMode || !assetsReady || !sceneDoc) return;
     if (!isPlaying) {
       drawAtTime(currentTime);
     }
-  }, [assetsReady, isPlaying, currentTime, drawAtTime]);
+  }, [isCodeMode, assetsReady, sceneDoc, isPlaying, currentTime, drawAtTime]);
 
   // Pause preview automatically when tab is hidden
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         setIsPlaying(false);
+        if (isCodeMode) {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'jexra-control', action: 'pause' },
+            '*'
+          );
+          setIsCodePlaying(false);
+        }
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, []);
+  }, [isCodeMode]);
 
-  // Playback RAF loop driven by renderFrame (throttled to 24fps in low-end mode)
+  // Listen for runtime errors reported by sandboxed Code Mode iframe
   useEffect(() => {
-    if (!isPlaying || !assetsReady) return;
+    if (!isCodeMode) return;
+    const onMessage = (ev: MessageEvent) => {
+      if (ev.source !== iframeRef.current?.contentWindow) return;
+      const data = ev.data as { type?: string; message?: string } | undefined;
+      if (data?.type === 'jexra-runtime-error') {
+        setCodeRuntimeError(data.message || 'Visual motion playback hit an error.');
+        setIsCodePlaying(false);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [isCodeMode]);
+
+  // Code Mode elapsed clock ticker
+  useEffect(() => {
+    if (!isCodeMode || !isCodePlaying || codeRuntimeError || !instrumentedCodeHtml) {
+      return;
+    }
+    let lastTs = performance.now();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') {
+        iframeRef.current?.contentWindow?.postMessage(
+          { type: 'jexra-control', action: 'pause' },
+          '*'
+        );
+        setIsCodePlaying(false);
+        return;
+      }
+      const now = performance.now();
+      const dt = Math.min(0.25, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+      codeElapsedRef.current += dt;
+
+      if (codeElapsedRef.current >= safeCodeDuration) {
+        if (loop) {
+          codeElapsedRef.current = codeElapsedRef.current % safeCodeDuration;
+        } else {
+          codeElapsedRef.current = safeCodeDuration;
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'jexra-control', action: 'pause' },
+            '*'
+          );
+          setIsCodePlaying(false);
+        }
+      }
+      setCodeElapsedSec(codeElapsedRef.current);
+    }, 100);
+
+    return () => clearInterval(timer);
+  }, [isCodeMode, isCodePlaying, codeRuntimeError, instrumentedCodeHtml, safeCodeDuration, loop]);
+
+  // JSON Mode playback RAF loop driven by renderFrame
+  useEffect(() => {
+    if (isCodeMode || !isPlaying || !assetsReady || !sceneDoc) return;
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -179,7 +277,7 @@ export function PreviewPlayer({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, assetsReady, totalDuration, loop, lowEndMode, drawAtTime, onTimeChange]);
+  }, [isCodeMode, isPlaying, assetsReady, sceneDoc, totalDuration, loop, lowEndMode, drawAtTime, onTimeChange]);
 
   // Sync fullscreen state
   useEffect(() => {
@@ -190,11 +288,43 @@ export function PreviewPlayer({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const handleCodeRestart = () => {
+    codeElapsedRef.current = 0;
+    setCodeElapsedSec(0);
+    setCodeRuntimeError(null);
+    setIsCodePlaying(true);
+    setIframeRunKey((k) => k + 1);
+  };
+
   const togglePlay = () => {
+    if (isCodeMode) {
+      if (codeRuntimeError || !instrumentedCodeHtml) return;
+      if (!isCodePlaying && codeElapsedRef.current >= safeCodeDuration - 0.1) {
+        handleCodeRestart();
+        return;
+      }
+      const nextPlaying = !isCodePlaying;
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'jexra-control', action: nextPlaying ? 'play' : 'pause' },
+        '*'
+      );
+      setIsCodePlaying(nextPlaying);
+      return;
+    }
+
     if (!isPlaying && currentTime >= totalDuration - 0.05) {
       onTimeChange(0);
     }
     setIsPlaying((p) => !p);
+  };
+
+  const handleRestart = () => {
+    if (isCodeMode) {
+      handleCodeRestart();
+      return;
+    }
+    setIsPlaying(false);
+    onTimeChange(0);
   };
 
   const toggleFullscreen = async () => {
@@ -211,8 +341,10 @@ export function PreviewPlayer({
     }
   };
 
-  const aspectStyle = useMemo(() => {
-    switch (sceneDoc.meta.aspect) {
+  const resolvedAspect = isCodeMode ? codeAspect : (sceneDoc?.meta.aspect ?? '9:16');
+
+  const canvasAspectClass = useMemo(() => {
+    switch (resolvedAspect) {
       case '9:16':
         return 'aspect-[9/16] max-h-[540px]';
       case '16:9':
@@ -222,7 +354,24 @@ export function PreviewPlayer({
       case '4:5':
         return 'aspect-[4/5] max-h-[520px]';
     }
-  }, [sceneDoc.meta.aspect]);
+  }, [resolvedAspect]);
+
+  const iframeFrameClass = useMemo(() => {
+    switch (resolvedAspect) {
+      case '9:16':
+        return 'w-full max-w-[304px] aspect-[9/16] max-h-[540px]';
+      case '16:9':
+        return 'w-full aspect-video';
+      case '1:1':
+        return 'w-full max-w-[480px] aspect-square max-h-[480px]';
+      case '4:5':
+        return 'w-full max-w-[416px] aspect-[4/5] max-h-[520px]';
+    }
+  }, [resolvedAspect]);
+
+  const activePlaying = isCodeMode ? isCodePlaying : isPlaying;
+  const activeTime = isCodeMode ? codeElapsedSec : currentTime;
+  const displayTitle = isCodeMode ? codeTitle : (sceneDoc?.meta.title ?? 'Untitled Video');
 
   return (
     <div
@@ -233,11 +382,14 @@ export function PreviewPlayer({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-display font-semibold text-zinc-900 dark:text-zinc-50 truncate">
-            {sceneDoc.meta.title}
+            {displayTitle}
           </h2>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
-            {sceneDoc.meta.aspect} · {sceneDoc.meta.width}×{sceneDoc.meta.height} ·{' '}
-            {sceneDoc.scenes.length} {sceneDoc.scenes.length === 1 ? 'scene' : 'scenes'}
+            {isCodeMode
+              ? `${resolvedAspect} · Live Motion · ${safeCodeDuration}s`
+              : sceneDoc
+                ? `${sceneDoc.meta.aspect} · ${sceneDoc.meta.width}×${sceneDoc.meta.height} · ${sceneDoc.scenes.length} ${sceneDoc.scenes.length === 1 ? 'scene' : 'scenes'}`
+                : `${resolvedAspect}`}
           </p>
         </div>
 
@@ -245,39 +397,119 @@ export function PreviewPlayer({
           type="button"
           onClick={() => {
             setIsPlaying(false);
+            if (isCodeMode) {
+              iframeRef.current?.contentWindow?.postMessage(
+                { type: 'jexra-control', action: 'pause' },
+                '*'
+              );
+              setIsCodePlaying(false);
+            }
             setExportOpen(true);
           }}
           className="min-h-[44px] px-4 py-2 rounded-xl jexra-gradient text-zinc-950 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
         >
           <Download className="w-4 h-4" />
-          <span>Export MP4</span>
+          <span>{isCodeMode ? 'Export Video' : 'Export MP4'}</span>
         </button>
       </div>
 
-      {/* Canvas Viewport */}
+      {/* Viewport */}
       <div className="w-full rounded-2xl bg-[#060608] border border-zinc-200 dark:border-white/[0.06] p-2 sm:p-4 flex items-center justify-center overflow-hidden">
-        <canvas
-          ref={canvasRef}
-          onClick={togglePlay}
-          className={`${aspectStyle} w-auto max-w-full rounded-xl shadow-2xl cursor-pointer bg-[#09090b]`}
-        />
+        {isCodeMode ? (
+          instrumentedCodeHtml && !codeRuntimeError ? (
+            <div
+              className={`${iframeFrameClass} relative rounded-xl overflow-hidden shadow-2xl bg-[#09090b] mx-auto`}
+            >
+              <iframe
+                ref={iframeRef}
+                key={`${iframeRunKey}:${codeHtml?.length ?? 0}`}
+                srcDoc={instrumentedCodeHtml}
+                sandbox="allow-scripts"
+                title={codeTitle || 'Motion Preview'}
+                onLoad={() => {
+                  codeElapsedRef.current = 0;
+                  setCodeElapsedSec(0);
+                  setCodeRuntimeError(null);
+                  setIsCodePlaying(true);
+                }}
+                className="w-full h-full border-0 block bg-[#09090b]"
+              />
+            </div>
+          ) : (
+            <div
+              className={`${iframeFrameClass} rounded-xl border border-white/[0.08] bg-[#0d0e13] p-5 flex flex-col items-center justify-center text-center gap-3 mx-auto`}
+            >
+              <AlertCircle className="w-6 h-6 text-[#F5C451]" />
+              <p className="text-xs sm:text-sm text-zinc-300 max-w-xs leading-relaxed">
+                {codeRuntimeError
+                  ? 'This live motion preview could not finish playing smoothly.'
+                  : 'No visual motion preview is loaded yet.'}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {instrumentedCodeHtml && (
+                  <button
+                    type="button"
+                    onClick={handleCodeRestart}
+                    className="min-h-[40px] px-3.5 rounded-xl jexra-gradient text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reload Preview</span>
+                  </button>
+                )}
+                {onSwitchToJsonMode && (
+                  <button
+                    type="button"
+                    onClick={onSwitchToJsonMode}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-zinc-100 text-xs font-medium transition-colors"
+                  >
+                    Switch to JSON Mode
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        ) : sceneDoc ? (
+          <canvas
+            ref={canvasRef}
+            onClick={togglePlay}
+            className={`${canvasAspectClass} w-auto max-w-full rounded-xl shadow-2xl cursor-pointer bg-[#09090b]`}
+          />
+        ) : (
+          <div className="py-12 px-4 text-center text-xs text-zinc-400">
+            No scenes ready to preview yet.
+          </div>
+        )}
       </div>
 
-      {/* Scrubber */}
+      {/* Scrubber / Progress */}
       <div className="space-y-2">
-        <input
-          type="range"
-          min={0}
-          max={totalDuration}
-          step={0.033}
-          aria-label="Timeline scrubber"
-          value={Math.min(currentTime, totalDuration)}
-          onChange={(e) => {
-            setIsPlaying(false);
-            onTimeChange(Number(e.target.value));
-          }}
-          className="w-full h-2 rounded-lg appearance-none bg-zinc-200 dark:bg-white/[0.1] accent-[#F5C451] cursor-pointer"
-        />
+        {isCodeMode ? (
+          <div
+            aria-label="Playback progress"
+            className="w-full h-2 rounded-lg bg-zinc-200 dark:bg-white/[0.1] overflow-hidden"
+          >
+            <div
+              className="h-full jexra-gradient transition-[width] duration-100"
+              style={{
+                width: `${Math.min(100, Math.max(0, (activeTime / totalDuration) * 100))}%`,
+              }}
+            />
+          </div>
+        ) : (
+          <input
+            type="range"
+            min={0}
+            max={totalDuration}
+            step={0.033}
+            aria-label="Timeline scrubber"
+            value={Math.min(currentTime, totalDuration)}
+            onChange={(e) => {
+              setIsPlaying(false);
+              onTimeChange(Number(e.target.value));
+            }}
+            className="w-full h-2 rounded-lg appearance-none bg-zinc-200 dark:bg-white/[0.1] accent-[#F5C451] cursor-pointer"
+          />
+        )}
 
         {/* Controls */}
         <div className="flex items-center justify-between gap-2">
@@ -285,19 +517,20 @@ export function PreviewPlayer({
             <button
               type="button"
               onClick={togglePlay}
-              aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
+              aria-label={activePlaying ? 'Pause preview' : 'Play preview'}
               className="min-h-[44px] min-w-[44px] px-3.5 rounded-xl jexra-gradient text-zinc-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity"
             >
-              {isPlaying ? <Pause className="w-4 h-4 fill-zinc-950" /> : <Play className="w-4 h-4 fill-zinc-950" />}
-              <span>{isPlaying ? 'Pause' : 'Play'}</span>
+              {activePlaying ? (
+                <Pause className="w-4 h-4 fill-zinc-950" />
+              ) : (
+                <Play className="w-4 h-4 fill-zinc-950" />
+              )}
+              <span>{activePlaying ? 'Pause' : 'Play'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                onTimeChange(0);
-              }}
+              onClick={handleRestart}
               aria-label="Restart from beginning"
               className="min-h-[44px] min-w-[44px] rounded-xl bg-zinc-100 dark:bg-white/[0.06] hover:bg-zinc-200 dark:hover:bg-white/[0.1] text-zinc-700 dark:text-zinc-200 flex items-center justify-center transition-colors"
             >
@@ -305,7 +538,7 @@ export function PreviewPlayer({
             </button>
 
             <span className="ml-1 text-xs font-mono tabular-nums text-zinc-600 dark:text-zinc-300 whitespace-nowrap">
-              {formatTime(currentTime)} / {formatTime(totalDuration)}
+              {formatTime(activeTime)} / {formatTime(totalDuration)}
             </span>
           </div>
 
@@ -344,9 +577,18 @@ export function PreviewPlayer({
       <ExportModal
         open={exportOpen}
         projectId={projectId}
+        generationMode={generationMode}
         sceneDoc={sceneDoc}
+        codeHtml={codeHtml}
+        codeTitle={codeTitle}
+        codeAspect={codeAspect}
+        codeDurationSec={safeCodeDuration}
         onClose={() => setExportOpen(false)}
         onExportSaved={() => onExportSaved?.()}
+        onSwitchToJsonMode={() => {
+          setExportOpen(false);
+          onSwitchToJsonMode?.();
+        }}
       />
     </div>
   );
