@@ -4,9 +4,9 @@ import { create } from 'zustand';
 import type { User } from '@supabase/supabase-js';
 import {
   AppSettings,
+  EngineGenerationReport,
   ExportErrorInfo,
   GeminiModel,
-  GenerationReport,
   NewProjectDraft,
   Profile,
   ProjectRecord,
@@ -16,7 +16,6 @@ import {
   VideoTemplate,
 } from '@/lib/types';
 import { SceneDocumentSchema } from '@/lib/sceneSchema';
-import { isValidStyleId } from '@/lib/styles';
 import { loadCachedValue, saveCachedValue } from '@/lib/cryptoVault';
 
 const SETTINGS_STORAGE_KEY = 'jexra_app_settings_v1';
@@ -37,10 +36,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   backupEnabled: true,
   retryCount: 2,
   fallbackOrder: [],
-  defaultResolution: '1080p',
+  defaultResolution: '720p',
   defaultFps: 24,
   lowEndMode: false,
   lowEndAutoDetected: false,
+  reviewWithAi: false,
   theme: 'dark',
 };
 
@@ -57,14 +57,7 @@ const DEFAULT_DRAFT: NewProjectDraft = {
   uploadedImageId: '',
   uploadedTextContent: '',
   uploadedImageDataUrl: '',
-  style: 'director',
-  paletteId: '',
-  pace: 'normal',
-  generationMode: 'json',
-  styleDirection: '',
   generatedScene: null,
-  generatedCodeHtml: null,
-  generatedCodeDuration: 30,
   generatedModelUsed: null,
 };
 
@@ -87,7 +80,7 @@ interface AppState {
   projectsLoading: boolean;
   lastSaveError: SaveErrorInfo | null;
   lastExportError: ExportErrorInfo | null;
-  lastGenerationReport: GenerationReport | null;
+  lastGenerationReport: EngineGenerationReport | null;
 
   // Settings & Draft
   settings: AppSettings;
@@ -107,7 +100,7 @@ interface AppState {
   setProjectsLoading: (loading: boolean) => void;
   setLastSaveError: (err: SaveErrorInfo | null) => void;
   setLastExportError: (err: ExportErrorInfo | null) => void;
-  setLastGenerationReport: (report: GenerationReport | null) => void;
+  setLastGenerationReport: (report: EngineGenerationReport | null) => void;
   updateSettings: (partial: Partial<AppSettings>) => void;
   setDraft: (partial: Partial<NewProjectDraft>) => void;
   prefillFromTemplate: (template: VideoTemplate) => void;
@@ -349,26 +342,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           typeof sceneObj.uploadedTextPreview === 'string' ? sceneObj.uploadedTextPreview : '',
         uploadedImageDataUrl:
           typeof sceneObj.uploadedImagePreview === 'string' ? sceneObj.uploadedImagePreview : '',
-        style: isValidStyleId(sceneObj.style) ? sceneObj.style : 'director',
-        paletteId: typeof sceneObj.paletteId === 'string' ? sceneObj.paletteId : '',
-        pace:
-          sceneObj.pace === 'calm' || sceneObj.pace === 'fast' || sceneObj.pace === 'normal'
-            ? sceneObj.pace
-            : 'normal',
-        generationMode:
-          sceneObj.generationMode === 'code' || (typeof sceneObj.generatedCodeHtml === 'string' && !parsedGenerated?.success)
-            ? 'code'
-            : 'json',
-        styleDirection:
-          typeof sceneObj.styleDirection === 'string' ? sceneObj.styleDirection : '',
         generatedScene: parsedGenerated?.success ? parsedGenerated.data : null,
-        generatedCodeHtml:
-          typeof sceneObj.generatedCodeHtml === 'string' ? sceneObj.generatedCodeHtml : null,
-        generatedCodeDuration:
-          typeof sceneObj.generatedCodeDuration === 'number' &&
-          Number.isFinite(sceneObj.generatedCodeDuration)
-            ? sceneObj.generatedCodeDuration
-            : 30,
         generatedModelUsed:
           typeof sceneObj.generatedModelUsed === 'string'
             ? sceneObj.generatedModelUsed

@@ -1,0 +1,51 @@
+# JEXRA Studio Engine — Master Build Progress
+
+## PART 1 — Reliable Gemini Calls
+- [x] 1a. `services/gemini.ts`: return `finishReason` and `usage` (`prompt`, `output`, `thoughts`, `total`), add `thinking: 'off' | 'low'` option (Gemini 3.x `thinkingLevel`, 2.5 Flash `thinkingBudget: 0`, 2.5 Pro `thinkingBudget: 128`, retry once without `thinkingConfig` on 400 mentioning thinking) + multimodal `parts` support if needed.
+- [x] 1b. Truncation handling (`MAX_TOKENS`, empty text, or `JSON.parse` error): retry once with doubled `maxOutputTokens` (cap 16384) and thinking off; if still failing, split request into two halves and merge.
+- [x] 1c. No swallowed errors; `EngineGenerationReport` in store + Settings > Debug (`Last generation report`: calls, prompt/output/thought tokens, finishReason, stage times, model used, shots per kind, components used, quality fixes, last error) + toast with real reason when any fallback is used.
+- [x] 1d. Full-length local fallback: expand input into at least `sceneCount` varied shots (title, key points from sentences/words, closing) instead of a single scene.
+
+## PART 2 — Blueprint Contract, Scene Tree, Editor, Quality
+- [x] Schema updates (`lib/sceneSchema.ts`, `lib/types.ts`, `store/useAppStore.ts`): optional `kind` and `tree` on `SceneItem`, `EngineGenerationReport` type & state, `reviewWithAi` setting (off by default).
+- [x] 2a. `lib/engine/analysis.ts` & `lib/engine/looks.ts`: Unicode language detection, idea vs script, target seconds & shot count, 6 looks (`midnight`, `paper`, `fresh`, `bold`, `ocean`, `sunset`).
+- [x] 2b. `services/engine/blueprint.ts`: Blueprint prompt + `responseSchema` (`{ t, lang, look, shots: [{ k, say, tree, fx?, needsArt? }] }`), 1 call up to 75s or outline + concurrent section calls (concurrency 2) for longer videos.
+- [x] 2c. `lib/engine/sceneKinds.ts`: 15 scene kinds (`hook`, `statement`, `steps`, `compare`, `stat`, `chart`, `timeline`, `flow`, `checklist`, `quote`, `split`, `gallery`, `title`, `cta`, `ui-demo`) with default layouts & camera moves.
+- [x] 2d. `lib/engine/layout.ts`: SceneTree recursive auto-layout (`stack`, `row`, `grid`, `split`, `frame`, `card`, `spacer`) in normalized 0–1 coordinates across all 4 aspects, 8% safe margin, text shrink/shorten protection.
+- [x] 2e. `lib/engine/components/*`: text (`title`, `text`, `caption`, `badge`, `quote`), data (`number`, `bar-chart`, `line-chart`, `donut`, `progress`, `table`), structure (`card`, `checklist`, `steps`, `compare`, `timeline`, `flow`, `pill-list`, `stat-grid`), visual (`icon`, `shape`, `blob`, `divider`, `grid-bg`), focus effects (`highlight`, `pulse`, `shake`).
+- [x] 2f. `lib/engine/editor.ts`: shot durations, hook timing, last shot hold, scaling within ±25%, variety rules (no consecutive repeat, max 2 per 6), deterministic transitions, slow camera drift/push-in, unified look/background treatment.
+- [x] 2g. `lib/engine/quality.ts`: render on 360px `OffscreenCanvas` using `onTextBox`, check 8% safe margin, text overlaps, contrast, min 16px font at 720p, blank/white frame, reading duration; auto-fix pipeline with UI yields.
+- [x] 2h. `services/videoGenerator.ts` & `services/engine/index.ts`: progress percent plan (`0-5`, `5-55`, `55-90`, `90-98`, `100`), `regenerateSingleScene` rebuilding from `tree`, safety-net fallback to PART 1d.
+
+## PART 3 — UI Mock Kit, Cursor and Camera
+- [x] Generic brand-neutral UI components (`phone`, `browser`, `window`, `app-bar`, `list`, `video-card`, `thumbnail-compare`, `profile`, `button`, `input`, `toggle`, `tabs`, `search-bar`, `notification`, `chat`, `form`, `progress-bar`, `banner`, `settings-panel`).
+- [x] Scene kind `ui-demo`, cursor script compiler (`move`, `click` with `ripple`/`press` + highlight, `type`), camera focus keyframes (`1.0` -> `1.6–2.2` -> back), interactive screen content swaps, compact cheat sheet (<1500 tokens) + 3 examples in Blueprint prompt.
+
+## PART 4 — Illustrator & AI Review
+- [x] 4a. `art` component + `services/engine/illustrator.ts`: batched illustrator call (max 4 `needsArt` per video), strict validation (bbox, element limits, valid numbers, SVG parse, offscreen render ink check), IndexedDB cache by `hash(brief + look)`, fallback to built-in icons/shapes.
+- [x] 4b. `services/engine/reviewer.ts` + UI switch `"Review with AI"` in `components/new/ProjectSettingsList.tsx` (off by default, helper text `"Uses more tokens"`): multimodal 320px JPEG 0.7 review (max 12 frames) + supported fixes only (swap kind, shorten text, recolor, change icon).
+
+## PART 5 — Self-Test & Finish
+- [x] 5a. `lib/engine/sampleBlueprint.ts` (12+ shots for "How to Create a YouTube Channel") + Settings > Debug `"Last generation report"`, `"Engine self-test"`, `"Open sample video"`.
+- [x] 5b. Run self-test across `9:16`, `16:9`, `1:1`, `4:5` (via Node/Chromium or verified test runner + UI wiring) and fix every layout/overlap/margin/contrast/blank-frame failure until all 4 aspects pass.
+- [x] 5c. Walk through Acceptance Checklist (1–7), fix anything failing, verify `compile_applet`, `lint_applet`, `npx tsc --noEmit`.
+- [x] 5d. Confirm percent plan, Debug report, PART 1d fallback, old projects, export, and AI Edit bar compatibility.
+
+## V2 FIX — Studio Engine v2: fast, reliable, never junk
+- [ ] V2-1a. `services/gemini.ts`: `callGeminiStream(prompt, options)` via `:streamGenerateContent?alt=sse` + `ReadableStream`, `onChunk`, 25s idle timeout, 70s per-call cap, `AbortSignal`, keep `callGemini`.
+- [ ] V2-1b. `services/gemini.ts` & `services/engine/reliableGemini.ts`: max 2 attempts per logical call (2nd only on transient errors + next backup model if enabled, backoff only on 429/503), remove doubled tokens & split-half retries.
+- [ ] V2-1c. `services/engine/reliableGemini.ts`: global deadline (90s <=60s videos, 150s longer), shorten waits, stop calling Gemini on expiry and finish with completed sections + smart fallback for remaining beats.
+- [ ] V2-1d. `lib/engine/salvage.ts`: balanced-brace partial JSON salvage for truncated/broken responses + request only missing shots on truncation.
+- [ ] V2-1e. Per-call timeline report (`startMs`, `durationMs`, `model`, tokens, `finishReason`, `status`, `error`) + remaining time estimate in `SettingsView.tsx` & `NewProjectView.tsx`.
+- [ ] V2-2a. `lib/engine/slots.ts`: compact flat slot contract per kind + `slotsToTree(kind, slots, look, lang)` (`ui-demo` and optional `custom` may carry tree/blocks).
+- [ ] V2-2b. `lib/engine/iconPicker.ts`: 40+ EN/BN concept keyword mapping to 24 built-in icons + hero visual first, never text-only shot.
+- [ ] V2-2c. Remove giant unrolled schema; use `application/json` with flat/no schema, `thinking: 'off'`, `maxOutputTokens = clamp(shots * 150 + 600, 1000, 6000)`.
+- [ ] V2-2d. `services/engine/blueprint.ts`: rewrite ~40% shorter blueprint prompt with flat slot shapes + 3 short examples (`ui-demo`, `stat`, `compare`).
+- [ ] V2-3a. Plan + parallel sections: <=8 shots in 1 call; >8 shots in 1 small Plan call + sections of 6 beats (max 2 in parallel).
+- [ ] V2-3b. Failed section policy: retry only failed section once if deadline allows, else smart fallback for just those beats; never discard completed sections.
+- [ ] V2-3c. Percent plan: plan 0-15, sections 15-85, compile/editor/quality 85-97, finish 100, informative messages.
+- [ ] V2-3d. `lib/engine/analysis.ts`: <12-word Auto idea defaults to 30s; explicit 2m expands cleanly via Gemini without stretching thin fallback.
+- [ ] V2-4a/b. `lib/engine/fallback.ts`: remove word-chopping/repeats; smart sentence/clause fallback with large typography (>=7% title, >=4.5% body), varied kinds, short (3-6 shots, <=20s) for <3 sentences.
+- [ ] V2-4c. Honest failure in `services/engine/index.ts` & `NewProjectView.tsx`: total failure shows real reason + "Try again" + "Make a basic version"; partial fallback shows warning toast.
+- [ ] V2-5a/b/c. Visual richness gate (`<=30%` text-only before/after tracking), typography floors (`>=6.5%` headline, `>=4%` body), and consistent gentle motion language.
+- [ ] V2-6a/b/c. Extended self-test (salvage, all kinds x 4 aspects, mock transport timeouts/429/truncation/deadline, smart fallback, percent liveness), live-path audit, compile + lint + `tsc --noEmit`.

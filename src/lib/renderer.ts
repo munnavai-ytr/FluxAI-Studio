@@ -1,4 +1,3 @@
-import { drawCharacter } from '@/lib/characters';
 import {
   AnimationPreset,
   EasingType,
@@ -7,7 +6,6 @@ import {
   SceneLayer,
   TextRun,
 } from '@/lib/sceneSchema';
-import { CachedSetBitmaps, renderSetBackground } from '@/lib/sets';
 
 export type AnyCanvas = HTMLCanvasElement | OffscreenCanvas;
 export type AnyCanvasContext = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -89,10 +87,8 @@ export interface RendererCache {
   textLayouts: Map<string, WrappedLayout>;
   styledLayouts: Map<string, StyledWrappedLayout>;
   flattenedPaths: Map<string, FlattenedPathData>;
-  setLayers: Map<string, CachedSetBitmaps>;
   paperGrainCanvas: AnyCanvas | null;
   resolvedFontStack: string;
-  resolvedFontPrimary?: string;
 }
 
 export function createRendererCache(): RendererCache {
@@ -106,10 +102,8 @@ export function createRendererCache(): RendererCache {
     textLayouts: new Map(),
     styledLayouts: new Map(),
     flattenedPaths: new Map(),
-    setLayers: new Map(),
     paperGrainCanvas: null,
     resolvedFontStack: '',
-    resolvedFontPrimary: '',
   };
 }
 
@@ -159,11 +153,6 @@ function applyEasing(t: number, easing: EasingType): number {
   }
 }
 
-export const RENDERER_FONTS_CSS_URL =
-  'https://fonts.googleapis.com/css2?family=Atma:wght@400;500;600;700&family=Hind+Siliguri:wght@600;700&family=Inter:wght@400;600;700;800&family=Lora:wght@400;600;700&family=Noto+Naskh+Arabic:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap';
-
-export const WORKER_FONT_CACHE_NAME = 'jexra-fonts-v1';
-
 function getFontStackFromDOM(primaryFont?: string): string {
   const cleanPrimary = primaryFont?.trim();
   const families = [
@@ -184,96 +173,6 @@ function getFontStackFromDOM(primaryFont?: string): string {
 }
 
 let fontsLoadPromise: Promise<void> | null = null;
-let fontCacheWarmPromise: Promise<void> | null = null;
-
-async function warmWorkerFontCache(cssUrl: string): Promise<void> {
-  if (typeof window === 'undefined' || typeof caches === 'undefined') return;
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-
-  try {
-    const cache = await caches.open(WORKER_FONT_CACHE_NAME);
-    const cachedCss = await cache.match(cssUrl);
-    let cssText = '';
-
-    if (cachedCss && cachedCss.ok) {
-      cssText = await cachedCss.text();
-    } else {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      try {
-        const res = await fetch(cssUrl, { signal: controller.signal });
-        if (res.ok) {
-          cssText = await res.clone().text();
-          await cache.put(cssUrl, res);
-        }
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    if (!cssText) return;
-
-    const urls = new Set<string>();
-    for (const match of cssText.matchAll(/url\((https:\/\/[^)]+\.woff2)\)/gi)) {
-      urls.add(match[1]);
-    }
-
-    // Warm up to 240 woff2 slices in small batches so worker exports need zero network
-    const urlList = Array.from(urls).slice(0, 240);
-    const batchSize = 12;
-    for (let i = 0; i < urlList.length; i += batchSize) {
-      const batch = urlList.slice(i, i + batchSize);
-      await Promise.allSettled(
-        batch.map(async (fontUrl) => {
-          const hit = await cache.match(fontUrl);
-          if (hit && hit.ok) return;
-          const res = await fetch(fontUrl);
-          if (res.ok) {
-            await cache.put(fontUrl, res);
-          }
-        })
-      );
-    }
-  } catch (err) {
-    console.warn('[JEXRA Fonts] Background font cache warm-up failed:', err);
-  }
-}
-
-function ensureRendererFontStylesheet(): Promise<void> {
-  if (typeof document === 'undefined' || !document.head) {
-    return Promise.resolve();
-  }
-  const existing = document.querySelector<HTMLLinkElement>(
-    'link[data-jexra-renderer-fonts="true"]'
-  );
-  if (existing) {
-    return Promise.resolve();
-  }
-
-  return new Promise<void>((resolve) => {
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = RENDERER_FONTS_CSS_URL;
-    link.setAttribute('data-jexra-renderer-fonts', 'true');
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      resolve();
-    };
-    const timer = setTimeout(finish, 5000);
-    link.addEventListener('load', () => {
-      clearTimeout(timer);
-      finish();
-    });
-    link.addEventListener('error', () => {
-      clearTimeout(timer);
-      console.warn('[JEXRA Fonts] Could not load renderer font stylesheet on main thread.');
-      finish();
-    });
-    document.head.appendChild(link);
-  });
-}
 
 export function ensureRendererFontsLoaded(): Promise<void> {
   if (typeof document === 'undefined' || !('fonts' in document)) {
@@ -284,44 +183,25 @@ export function ensureRendererFontsLoaded(): Promise<void> {
   const stack = getFontStackFromDOM();
   defaultCache.resolvedFontStack = stack;
 
-  if (!fontCacheWarmPromise) {
-    fontCacheWarmPromise = warmWorkerFontCache(RENDERER_FONTS_CSS_URL);
-  }
-
-  fontsLoadPromise = ensureRendererFontStylesheet().then(() =>
-    Promise.allSettled([
-      document.fonts.load(`400 32px 'Inter'`, 'Hello'),
-      document.fonts.load(`700 32px 'Inter'`, 'Hello'),
-      document.fonts.load(`800 32px 'Inter'`, 'Hello'),
-      document.fonts.load(`400 32px 'Lora'`, 'Hello'),
-      document.fonts.load(`600 32px 'Lora'`, 'Hello'),
-      document.fonts.load(`700 32px 'Lora'`, 'Hello'),
-      document.fonts.load(`500 32px 'Plus Jakarta Sans'`, 'Hello'),
-      document.fonts.load(`700 32px 'Plus Jakarta Sans'`, 'Hello'),
-      document.fonts.load(`800 32px 'Plus Jakarta Sans'`, 'Hello'),
-      document.fonts.load(`500 32px 'Space Grotesk'`, 'Hello'),
-      document.fonts.load(`600 32px 'Space Grotesk'`, 'Hello'),
-      document.fonts.load(`700 32px 'Space Grotesk'`, 'Hello'),
-      document.fonts.load(`400 32px 'Atma'`, 'বাংলা Hello'),
-      document.fonts.load(`600 32px 'Atma'`, 'বাংলা Hello'),
-      document.fonts.load(`700 32px 'Atma'`, 'বাংলা Hello'),
-      document.fonts.load(`400 32px 'Noto Sans Bengali'`, 'বাংলা'),
-      document.fonts.load(`700 32px 'Noto Sans Bengali'`, 'বাংলা'),
-      document.fonts.load(`800 32px 'Noto Sans Bengali'`, 'বাংলা'),
-      document.fonts.load(`700 32px 'Hind Siliguri'`, 'বাংলা'),
-      document.fonts.load(`400 32px 'Noto Sans Devanagari'`, 'हिन्दी'),
-      document.fonts.load(`700 32px 'Noto Sans Devanagari'`, 'हिन्दी'),
-      document.fonts.load(`400 32px 'Noto Naskh Arabic'`, 'العربية'),
-      document.fonts.load(`700 32px 'Noto Naskh Arabic'`, 'العربية'),
-      document.fonts.ready,
-    ]).then((results) => {
-      const rejected = results.filter((r) => r.status === 'rejected');
-      if (rejected.length > 0) {
-        console.warn('[JEXRA Fonts] Some main-thread fonts failed to load:', rejected);
-      }
-      defaultCache.resolvedFontStack = getFontStackFromDOM();
-    })
-  );
+  fontsLoadPromise = Promise.allSettled([
+    document.fonts.load(`400 32px 'Inter'`, 'Hello'),
+    document.fonts.load(`700 32px 'Inter'`, 'Hello'),
+    document.fonts.load(`800 32px 'Inter'`, 'Hello'),
+    document.fonts.load(`400 32px 'Atma'`, 'বাংলা Hello'),
+    document.fonts.load(`600 32px 'Atma'`, 'বাংলা Hello'),
+    document.fonts.load(`700 32px 'Atma'`, 'বাংলা Hello'),
+    document.fonts.load(`400 32px 'Noto Sans Bengali'`, 'বাংলা'),
+    document.fonts.load(`700 32px 'Noto Sans Bengali'`, 'বাংলা'),
+    document.fonts.load(`800 32px 'Noto Sans Bengali'`, 'বাংলা'),
+    document.fonts.load(`700 32px 'Hind Siliguri'`, 'বাংলা'),
+    document.fonts.load(`400 32px 'Noto Sans Devanagari'`, 'हिन्दी'),
+    document.fonts.load(`700 32px 'Noto Sans Devanagari'`, 'हिन्दी'),
+    document.fonts.load(`400 32px 'Noto Naskh Arabic'`, 'العربية'),
+    document.fonts.load(`700 32px 'Noto Naskh Arabic'`, 'العربية'),
+    document.fonts.ready,
+  ]).then(() => {
+    defaultCache.resolvedFontStack = getFontStackFromDOM();
+  });
 
   return fontsLoadPromise;
 }
@@ -450,7 +330,7 @@ function isColorBright(color: string): boolean {
 // ORIGINAL 24x24 ICON PATHS (stroke style, round caps/joins)
 // ============================================================================
 
-export const ICON_PATHS: Record<string, string> = {
+const ICON_PATHS: Record<string, string> = {
   ear: 'M7 10a5 5 0 0 1 10 0c0 3-2 4.5-2.5 6.5a2.5 2.5 0 0 1-5 0M10 10.5a2 2 0 0 1 4 0c0 1.2-1.2 1.8-1.5 3',
   mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM6 11a6 6 0 0 0 12 0M12 17v4M8 21h8',
   play: 'M7 5l12 7-12 7V5Z',
@@ -1864,19 +1744,7 @@ function renderSingleScene(
   const primaryBgColor = bg.colors[0] || '#09090b';
   const brightBg = isColorBright(primaryBgColor);
 
-  if (bg.set) {
-    renderSetBackground(
-      ctx,
-      cache.setLayers,
-      bg.set,
-      localTime,
-      width,
-      height,
-      bg.colors,
-      lowEndMode,
-      bg.drift !== false
-    );
-  } else if (bg.type === 'image' && bg.imageId && images?.has(bg.imageId)) {
+  if (bg.type === 'image' && bg.imageId && images?.has(bg.imageId)) {
     const img = images.get(bg.imageId)!;
     drawCoverImage(ctx, img, 0, 0, width, height);
     ctx.fillStyle = 'rgba(9, 9, 11, 0.48)';
@@ -1892,7 +1760,7 @@ function renderSingleScene(
   }
 
   // 1b. Background blobs
-  if (!bg.set && bg.blobs && bg.blobs.length > 0 && !lowEndMode) {
+  if (bg.blobs && bg.blobs.length > 0 && !lowEndMode) {
     for (let bi = 0; bi < bg.blobs.length; bi++) {
       const blob = bg.blobs[bi];
       const driftX = bg.drift ? Math.sin(localTime * 0.55 + bi * 1.9) * 0.025 : 0;
@@ -2630,207 +2498,8 @@ function renderSingleScene(
       continue;
     }
 
-    // CHARACTER (2D flat-vector FK rig)
-    if (layer.type === 'character' && layer.cast) {
-      const charHeightPx = Math.max(36, (layer.size ?? 340) * scaleFactor);
-      drawCharacter(ctx, {
-        cast: layer.cast,
-        pose: layer.pose ?? 'idle',
-        expression: layer.expression ?? 'neutral',
-        poseTimeline: layer.poseTimeline,
-        speak: layer.speak,
-        facing: layer.facing ?? 'right',
-        localTime,
-        heightPx: charHeightPx,
-        anchor: layer.anchor === 'center' ? 'center' : 'bottomCenter',
-        outline: layer.outline ?? bg.set?.outline ?? false,
-        outlineColor: layer.outlineColor || '#1C1917',
-        lowEndMode,
-        seedKey: layer.id,
-      });
-      ctx.restore();
-      continue;
-    }
-
-    // BUBBLE (speech / thought bubble with popIn, typewriter, auto-fit, safe frame clamping)
-    if (layer.type === 'bubble' && layer.text) {
-      const baseFontPx = Math.max(14, (layer.fontSize ?? 30) * scaleFactor);
-      const fontWeight = String(layer.fontWeight ?? '600');
-      const resolvedLayerFont = layer.fontFamily ? getFontStackFromDOM(layer.fontFamily) : fontFamily;
-      const safeMargin = Math.max(14, shortSide * 0.038);
-      const maxWidthPx = Math.min(
-        width - safeMargin * 2 - 28 * scaleFactor,
-        Math.max(110, (layer.maxWidth ?? 0.62) * width)
-      );
-      const maxHeightPx = height * 0.34;
-      const lineHeightMul = layer.lineHeight ?? 1.24;
-
-      const layoutKey = `bubble:${layer.id}:${width}x${height}:${layer.fontFamily ?? ''}:${fontWeight}:${baseFontPx}:${Math.round(maxWidthPx)}:${layer.text}`;
-      const layout = computeFittedTextLayout(
-        ctx,
-        cache,
-        layoutKey,
-        layer.text,
-        baseFontPx,
-        fontWeight,
-        resolvedLayerFont,
-        maxWidthPx,
-        maxHeightPx,
-        language,
-        false,
-        lineHeightMul
-      );
-
-      ctx.font = `${fontWeight} ${layout.fontSize}px ${resolvedLayerFont}`;
-      let actualMaxLineW = 0;
-      for (const l of layout.lines) {
-        const w = ctx.measureText(l).width;
-        if (w > actualMaxLineW) actualMaxLineW = w;
-      }
-
-      const padX = Math.max(12, 22 * scaleFactor);
-      const padY = Math.max(9, 15 * scaleFactor);
-      const boxW = Math.min(width - safeMargin * 2, Math.max(72 * scaleFactor, actualMaxLineW + padX * 2));
-      const textBlockH = layout.lines.length * layout.lineHeight;
-      const boxH = Math.max(40 * scaleFactor, textBlockH + padY * 2);
-
-      // Clamp box center inside safe viewport bounds even when placed near edges
-      const clampedCx = Math.max(
-        safeMargin + boxW / 2,
-        Math.min(width - safeMargin - boxW / 2, px)
-      );
-      const clampedCy = Math.max(
-        safeMargin + boxH / 2,
-        Math.min(height - safeMargin - boxH / 2, py)
-      );
-      const shiftX = clampedCx - px;
-      const shiftY = clampedCy - py;
-      const bx = shiftX - boxW / 2;
-      const by = shiftY - boxH / 2;
-
-      if (onTextBox) {
-        const sx = px + bx * anim.scale;
-        const sy = py + by * anim.scale;
-        const sw = boxW * anim.scale;
-        const sh = boxH * anim.scale;
-        const z = hasCamera ? cam.zoom : 1;
-        onTextBox({
-          layerId: layer.id,
-          x: hasCamera ? cam.cx * width + (sx - cam.cx * width) * z : sx,
-          y: hasCamera ? cam.cy * height + (sy - cam.cy * height) * z : sy,
-          w: sw * z,
-          h: sh * z,
-          fontSize: layout.fontSize * anim.scale * z,
-        });
-      }
-
-      const bubbleKind = layer.kind ?? 'speech';
-      const fillCol = layer.fill || '#FFFFFF';
-      const strokeCol = layer.stroke || '#1E293B';
-      const textCol = layer.color || '#111827';
-      const strokeW = Math.max(1.5, (layer.strokeWidth ?? 2.6) * scaleFactor);
-      const rad = bubbleKind === 'thought' ? Math.min(boxH * 0.48, 32 * scaleFactor) : Math.min(boxH * 0.42, 22 * scaleFactor);
-
-      // Compute visible text for typewriter
-      let visibleLines = layout.lines;
-      if (anim.typewriterProgress < 1) {
-        const fullText = layout.lines.join('\n');
-        const graphemes = segmentGraphemes(fullText, language);
-        const visibleCount = Math.max(1, Math.floor(graphemes.length * anim.typewriterProgress));
-        visibleLines = graphemes.slice(0, visibleCount).join('').split('\n');
-      }
-
-      // Tail target in current translated space
-      const tx = layer.tail ? layer.tail.x * width - px : shiftX;
-      const ty = layer.tail ? layer.tail.y * height - py : shiftY + boxH * 0.9;
-
-      if (!lowEndMode) {
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
-        ctx.shadowBlur = 12 * scaleFactor;
-        ctx.shadowOffsetY = 4 * scaleFactor;
-      }
-
-      if (bubbleKind === 'thought') {
-        drawRoundedRectPath(ctx, bx, by, boxW, boxH, rad);
-        ctx.fillStyle = fillCol;
-        ctx.fill();
-        ctx.shadowColor = 'transparent';
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = strokeCol;
-        ctx.lineWidth = strokeW;
-        ctx.stroke();
-
-        // Subtle cloud bumps on top/bottom
-        const dotStartX = Math.max(bx + 18 * scaleFactor, Math.min(bx + boxW - 18 * scaleFactor, tx));
-        const dotStartY = ty >= shiftY ? by + boxH + 6 * scaleFactor : by - 6 * scaleFactor;
-        const radii = [7.5 * scaleFactor, 5.2 * scaleFactor, 3.2 * scaleFactor];
-        for (let di = 0; di < radii.length; di++) {
-          const frac = (di + 1) / (radii.length + 0.5);
-          const cxDot = dotStartX + (tx - dotStartX) * frac * 0.72;
-          const cyDot = dotStartY + (ty - dotStartY) * frac * 0.72;
-          ctx.beginPath();
-          ctx.arc(cxDot, cyDot, Math.max(2, radii[di]), 0, Math.PI * 2);
-          ctx.fillStyle = fillCol;
-          ctx.fill();
-          ctx.strokeStyle = strokeCol;
-          ctx.lineWidth = Math.max(1.2, strokeW * 0.8);
-          ctx.stroke();
-        }
-      } else {
-        // Speech bubble with crisp triangular tail pointing toward speaker head
-        const tailAnchorX = Math.max(
-          bx + rad + 10 * scaleFactor,
-          Math.min(bx + boxW - rad - 10 * scaleFactor, tx)
-        );
-        const pointDown = ty >= shiftY;
-        const baseW = 13 * scaleFactor;
-        const tipX = Math.max(bx - 16 * scaleFactor, Math.min(bx + boxW + 16 * scaleFactor, tx));
-        const tipY = pointDown
-          ? Math.min(by + boxH + 34 * scaleFactor, Math.max(by + boxH + 10 * scaleFactor, ty))
-          : Math.max(by - 34 * scaleFactor, Math.min(by - 10 * scaleFactor, ty));
-
-        drawRoundedRectPath(ctx, bx, by, boxW, boxH, rad);
-        ctx.fillStyle = fillCol;
-        ctx.fill();
-        ctx.shadowColor = 'transparent';
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = strokeCol;
-        ctx.lineWidth = strokeW;
-        ctx.stroke();
-
-        // Tail triangle (filled + stroked on outer edges, seamless join)
-        const baseY = pointDown ? by + boxH - strokeW * 0.5 : by + strokeW * 0.5;
-        ctx.beginPath();
-        ctx.moveTo(tailAnchorX - baseW * 0.55, baseY);
-        ctx.lineTo(tipX, tipY);
-        ctx.lineTo(tailAnchorX + baseW * 0.55, baseY);
-        ctx.closePath();
-        ctx.fillStyle = fillCol;
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.moveTo(tailAnchorX - baseW * 0.55, baseY);
-        ctx.lineTo(tipX, tipY);
-        ctx.lineTo(tailAnchorX + baseW * 0.55, baseY);
-        ctx.strokeStyle = strokeCol;
-        ctx.lineWidth = strokeW;
-        ctx.lineJoin = 'round';
-        ctx.stroke();
-      }
-
-      // Draw text inside bubble
-      ctx.shadowColor = 'transparent';
-      ctx.shadowBlur = 0;
-      ctx.font = `${fontWeight} ${layout.fontSize}px ${resolvedLayerFont}`;
-      ctx.fillStyle = textCol;
-      ctx.textBaseline = 'top';
-      ctx.textAlign = 'center';
-
-      const startTextY = shiftY - (visibleLines.length * layout.lineHeight) / 2 + layout.fontSize * 0.08;
-      for (let li = 0; li < visibleLines.length; li++) {
-        ctx.fillText(visibleLines[li], shiftX, startTextY + li * layout.lineHeight);
-      }
-
+    // Legacy unsupported layers from older projects are silently skipped
+    if (layer.type === 'character' || layer.type === 'bubble') {
       ctx.restore();
       continue;
     }
@@ -2843,30 +2512,19 @@ function renderSingleScene(
   }
 }
 
-function enableHighQualitySmoothing(ctx: AnyCanvasContext): void {
-  ctx.imageSmoothingEnabled = true;
-  if ('imageSmoothingQuality' in ctx) {
-    ctx.imageSmoothingQuality = 'high';
-  }
-}
-
 function createOffscreenSurface(width: number, height: number): {
   canvas: AnyCanvas;
   ctx: AnyCanvasContext | null;
 } | null {
   if (typeof OffscreenCanvas !== 'undefined') {
     const canvas = new OffscreenCanvas(width, height);
-    const ctx = canvas.getContext('2d');
-    if (ctx) enableHighQualitySmoothing(ctx);
-    return { canvas, ctx };
+    return { canvas, ctx: canvas.getContext('2d') };
   }
   if (typeof document !== 'undefined') {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (ctx) enableHighQualitySmoothing(ctx);
-    return { canvas, ctx };
+    return { canvas, ctx: canvas.getContext('2d') };
   }
   return null;
 }
@@ -2895,9 +2553,6 @@ function getOffscreenPair(cache: RendererCache, width: number, height: number) {
   }
 
   if (!cache.offscreenCtxA || !cache.offscreenCtxB) return null;
-  // Re-apply after any width/height assignment which resets canvas context state
-  enableHighQualitySmoothing(cache.offscreenCtxA);
-  enableHighQualitySmoothing(cache.offscreenCtxB);
   return {
     canvasA: cache.offscreenA,
     ctxA: cache.offscreenCtxA,
@@ -2919,12 +2574,9 @@ export function renderFrame(
   height: number,
   options: RendererOptions = {}
 ): void {
-  enableHighQualitySmoothing(ctx);
   const cache = options.cache ?? defaultCache;
   const lowEndMode = Boolean(options.lowEndMode);
-  const primaryFontKey = (sceneDoc.meta.fontFamily ?? '').trim();
-  if (!cache.resolvedFontStack || cache.resolvedFontPrimary !== primaryFontKey) {
-    cache.resolvedFontPrimary = primaryFontKey;
+  if (!cache.resolvedFontStack) {
     cache.resolvedFontStack = getFontStackFromDOM(sceneDoc.meta.fontFamily);
   }
   const fontStack = cache.resolvedFontStack;
@@ -3054,7 +2706,6 @@ export function renderFrame(
       break;
     }
     case 'zoom': {
-      enableHighQualitySmoothing(ctx);
       const outScale = 1 + 0.12 * progress;
       ctx.save();
       ctx.globalAlpha = 1 - progress;
@@ -3125,7 +2776,6 @@ export async function renderSceneThumbnailDataUrl(
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  enableHighQualitySmoothing(ctx);
 
   const firstScene = sceneDoc.scenes[0];
   const hasEntranceAnim = firstScene?.layers.some((layer) =>

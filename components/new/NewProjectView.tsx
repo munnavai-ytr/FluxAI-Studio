@@ -28,7 +28,6 @@ import {
 import {
   AspectRatio,
   ExportedVideoRecord,
-  GenerationMode,
   ProjectSceneData,
 } from '@/lib/types';
 import {
@@ -38,9 +37,8 @@ import {
 } from '@/lib/sceneSchema';
 import { fetchGeminiModels, filterModelsByKeyType } from '@/services/gemini';
 import {
-  editCodeVideoWithAi,
   formatGeneratorError,
-  generateCodeVideoProject,
+  generateBasicFallbackProject,
   generateVideoProject,
   GenerationProgress,
   regenerateSingleScene,
@@ -57,7 +55,6 @@ import {
 import { saveProjectWithLocalMirror } from '@/services/supabase';
 import { renderSceneThumbnailDataUrl } from '@/src/lib/renderer';
 import { useAppStore } from '@/store/useAppStore';
-import { getStyleById } from '@/lib/styles';
 import { PreviewPlayer } from '@/components/preview/PreviewPlayer';
 import { ExportModal } from '@/components/preview/ExportModal';
 import { SceneListEditor } from '@/components/preview/SceneListEditor';
@@ -87,7 +84,7 @@ const LENGTH_OPTIONS: { key: LengthOptionKey; label: string }[] = [
 const MAX_TEXT_BYTES = 200 * 1024; // 200 KB
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
 
-const DIRECTOR_CHECKLIST_STEPS = [
+const GENERATION_CHECKLIST_STEPS = [
   { id: 'understand', label: 'Understanding your idea' },
   { id: 'plan', label: 'Planning the shots' },
   { id: 'build', label: 'Building scenes' },
@@ -113,14 +110,9 @@ export function NewProjectView() {
   const abortRef = useRef<AbortController | null>(null);
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const isCodeMode = draft.generationMode === 'code';
-  const hasGeneratedPreview = isCodeMode
-    ? Boolean(draft.generatedCodeHtml)
-    : Boolean(draft.generatedScene);
-
   const [savingDraft, setSavingDraft] = useState(false);
   const [autosaving, setAutosaving] = useState(false);
-  const [showEditorPane, setShowEditorPane] = useState(!hasGeneratedPreview);
+  const [showEditorPane, setShowEditorPane] = useState(!draft.generatedScene);
   const [currentTime, setCurrentTime] = useState(0);
   const [regeneratingIndex, setRegeneratingIndex] = useState<number | null>(null);
   const [projectExports, setProjectExports] = useState<ExportedVideoRecord[]>([]);
@@ -135,6 +127,7 @@ export function NewProjectView() {
 
   // UI-only disclosure & screen state
   const [generating, setGenerating] = useState(false);
+  const [makingBasicVersion, setMakingBasicVersion] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [customLengthOpen, setCustomLengthOpen] = useState(
     draft.duration === '15s' ||
@@ -148,12 +141,12 @@ export function NewProjectView() {
   const [aiEditScanY, setAiEditScanY] = useState(0);
 
   useEffect(() => {
-    if (genProgress.stage === 'idle' && (draft.generatedScene || draft.generatedCodeHtml)) {
+    if (genProgress.stage === 'idle' && draft.generatedScene) {
       Promise.resolve().then(() => {
         setGenerating(false);
       });
     }
-  }, [genProgress.stage, draft.generatedScene, draft.generatedCodeHtml]);
+  }, [genProgress.stage, draft.generatedScene]);
 
   useEffect(() => {
     if (!generating || genProgress.stage === 'error') {
@@ -227,29 +220,17 @@ export function NewProjectView() {
     async (
       overrides?: Partial<{
         title: string;
-        generationMode: GenerationMode;
         generatedScene: SceneDocument | null;
-        generatedCodeHtml: string | null;
-        generatedCodeDuration: number;
         modelUsed: string | null;
         status: 'draft' | 'ready';
       }>
     ) => {
       if (!user) return null;
       const latestDraft = useAppStore.getState().draft;
-      const resolvedGenMode: GenerationMode =
-        overrides?.generationMode ?? latestDraft.generationMode ?? 'json';
       const sceneDoc =
         overrides?.generatedScene !== undefined
           ? overrides.generatedScene
           : latestDraft.generatedScene;
-      const codeHtml =
-        overrides?.generatedCodeHtml !== undefined
-          ? overrides.generatedCodeHtml
-          : latestDraft.generatedCodeHtml ?? null;
-      const codeDuration =
-        overrides?.generatedCodeDuration ?? latestDraft.generatedCodeDuration ?? 30;
-
       const resolvedTitle =
         overrides?.title?.trim() ||
         sceneDoc?.meta.title ||
@@ -259,14 +240,11 @@ export function NewProjectView() {
         latestDraft.uploadedFileName ||
         'Untitled Studio Project';
 
-      const resolvedDuration =
-        resolvedGenMode === 'code' && codeHtml
-          ? `${Math.round(codeDuration)}s`
-          : sceneDoc
-            ? `${Math.round(sceneDoc.meta.totalDuration)}s`
-            : latestDraft.duration === 'custom'
-              ? `${Math.max(5, Math.min(300, latestDraft.customDurationSeconds || 30))}s`
-              : latestDraft.duration;
+      const resolvedDuration = sceneDoc
+        ? `${Math.round(sceneDoc.meta.totalDuration)}s`
+        : latestDraft.duration === 'custom'
+          ? `${Math.max(5, Math.min(300, latestDraft.customDurationSeconds || 30))}s`
+          : latestDraft.duration;
 
       const scenePayload: ProjectSceneData = {
         prompt: latestDraft.promptText,
@@ -282,19 +260,12 @@ export function NewProjectView() {
         resolution: settings.defaultResolution,
         fps: settings.defaultFps,
         templateId: latestDraft.templateId,
-        style: latestDraft.style ?? 'director',
-        paletteId: latestDraft.paletteId || undefined,
-        pace: latestDraft.pace ?? 'normal',
-        generationMode: resolvedGenMode,
-        styleDirection: latestDraft.styleDirection.trim() || undefined,
         generatedScene: sceneDoc ?? undefined,
-        generatedCodeHtml: codeHtml ?? undefined,
-        generatedCodeDuration: codeHtml ? codeDuration : undefined,
         generatedModelUsed:
           overrides?.modelUsed ?? latestDraft.generatedModelUsed ?? (activeModel || undefined),
       };
 
-      const status = overrides?.status ?? (sceneDoc || codeHtml ? 'ready' : 'draft');
+      const status = overrides?.status ?? (sceneDoc ? 'ready' : 'draft');
 
       const result = await saveProjectWithLocalMirror(user.id, {
         id: latestDraft.id,
@@ -344,33 +315,16 @@ export function NewProjectView() {
   );
 
   const scheduleAutosave = useCallback(
-    (
-      payload:
-        | SceneDocument
-        | { generationMode: 'code'; codeHtml: string; durationSec?: number; modelUsed?: string }
-    ) => {
+    (nextSceneDoc: SceneDocument) => {
       if (!user) return;
       if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
       autosaveTimerRef.current = setTimeout(async () => {
         setAutosaving(true);
         try {
-          const isCodePayload = 'generationMode' in payload && payload.generationMode === 'code';
-          const res = await persistProjectToSupabase(
-            isCodePayload
-              ? {
-                  generationMode: 'code',
-                  generatedScene: null,
-                  generatedCodeHtml: payload.codeHtml,
-                  generatedCodeDuration: payload.durationSec,
-                  modelUsed: payload.modelUsed,
-                  status: 'ready',
-                }
-              : {
-                  generationMode: 'json',
-                  generatedScene: payload as SceneDocument,
-                  status: 'ready',
-                }
-          );
+          const res = await persistProjectToSupabase({
+            generatedScene: nextSceneDoc,
+            status: 'ready',
+          });
           if (res && !res.synced && res.error) {
             addToast({
               type: 'error',
@@ -522,7 +476,7 @@ export function NewProjectView() {
       } else {
         addToast({
           type: 'success',
-          title: hasGeneratedPreview ? 'Project saved' : 'Project draft saved',
+          title: draft.generatedScene ? 'Project saved' : 'Project draft saved',
           message: 'Accessible anytime from your Profile.',
         });
       }
@@ -582,7 +536,7 @@ export function NewProjectView() {
     }
 
     try {
-      const baseInput = {
+      const { sceneDoc, modelUsed } = await generateVideoProject({
         title: draft.title,
         mode: draft.mode,
         promptText: draft.promptText,
@@ -595,105 +549,44 @@ export function NewProjectView() {
         duration: draft.duration,
         customDurationSeconds: draft.customDurationSeconds,
         resolution: settings.defaultResolution,
-        style: draft.style ?? 'director',
-        paletteId: draft.paletteId || undefined,
-        pace: draft.pace ?? 'normal',
-        styleDirection: draft.styleDirection,
         model: activeModel || undefined,
         signal: controller.signal,
-        onProgress: (p: GenerationProgress) => setGenProgress(p),
+        onProgress: (p) => setGenProgress(p),
         onToast: addToast,
-      };
+      });
 
-      if (draft.generationMode === 'code') {
-        const codeRes = await generateCodeVideoProject(baseInput);
-        const resolvedTitle = draft.title.trim() || codeRes.title;
+      setDraft({
+        title: draft.title.trim() || sceneDoc.meta.title,
+        generatedScene: sceneDoc,
+        generatedModelUsed: modelUsed,
+      });
+      setCurrentTime(0);
+      setShowEditorPane(false);
+      setGenProgress({ stage: 'idle', message: '', percent: 100, modelUsed });
 
-        setDraft({
-          title: resolvedTitle,
-          generationMode: 'code',
-          generatedCodeHtml: codeRes.html,
-          generatedCodeDuration: codeRes.durationSec,
-          generatedScene: null,
-          generatedModelUsed: codeRes.modelUsed,
-        });
-        setCurrentTime(0);
-        setShowEditorPane(false);
-        setGenProgress({
-          stage: 'idle',
-          message: '',
-          percent: 100,
-          modelUsed: codeRes.modelUsed,
-        });
-
-        if (user) {
-          try {
-            const readySave = await persistProjectToSupabase({
-              title: resolvedTitle,
-              generationMode: 'code',
-              generatedScene: null,
-              generatedCodeHtml: codeRes.html,
-              generatedCodeDuration: codeRes.durationSec,
-              modelUsed: codeRes.modelUsed,
-              status: 'ready',
-            });
-            if (readySave && !readySave.synced && readySave.error) {
-              addToast({
-                type: 'error',
-                title: 'Saved locally — Supabase sync failed',
-                message: readySave.error.formatted,
-              });
-            }
-          } catch (err) {
-            console.error('[JEXRA Ready Save Error]', err);
+      // Update project row to status "ready" with generated scene JSON
+      if (user) {
+        try {
+          const readySave = await persistProjectToSupabase({
+            title: draft.title.trim() || sceneDoc.meta.title,
+            generatedScene: sceneDoc,
+            modelUsed,
+            status: 'ready',
+          });
+          if (readySave && !readySave.synced && readySave.error) {
             addToast({
               type: 'error',
-              title: 'Could not sync ready project',
-              message: err instanceof Error ? err.message : 'Supabase save error',
+              title: 'Saved locally — Supabase sync failed',
+              message: readySave.error.formatted,
             });
           }
-        }
-      } else {
-        const { sceneDoc, modelUsed } = await generateVideoProject(baseInput);
-        const resolvedTitle = draft.title.trim() || sceneDoc.meta.title;
-
-        setDraft({
-          title: resolvedTitle,
-          generationMode: 'json',
-          generatedScene: sceneDoc,
-          generatedCodeHtml: null,
-          generatedModelUsed: modelUsed,
-        });
-        setCurrentTime(0);
-        setShowEditorPane(false);
-        setGenProgress({ stage: 'idle', message: '', percent: 100, modelUsed });
-
-        // Update project row to status "ready" with generated scene JSON
-        if (user) {
-          try {
-            const readySave = await persistProjectToSupabase({
-              title: resolvedTitle,
-              generationMode: 'json',
-              generatedScene: sceneDoc,
-              generatedCodeHtml: null,
-              modelUsed,
-              status: 'ready',
-            });
-            if (readySave && !readySave.synced && readySave.error) {
-              addToast({
-                type: 'error',
-                title: 'Saved locally — Supabase sync failed',
-                message: readySave.error.formatted,
-              });
-            }
-          } catch (err) {
-            console.error('[JEXRA Ready Save Error]', err);
-            addToast({
-              type: 'error',
-              title: 'Could not sync ready project',
-              message: err instanceof Error ? err.message : 'Supabase save error',
-            });
-          }
+        } catch (err) {
+          console.error('[JEXRA Ready Save Error]', err);
+          addToast({
+            type: 'error',
+            title: 'Could not sync ready project',
+            message: err instanceof Error ? err.message : 'Supabase save error',
+          });
         }
       }
     } catch (err) {
@@ -714,11 +607,67 @@ export function NewProjectView() {
     abortRef.current?.abort();
   };
 
-  const handleAiEdit = async () => {
-    if (!aiEditPrompt.trim() || isAiEditing) return;
-    if (isCodeMode && !draft.generatedCodeHtml) return;
-    if (!isCodeMode && !draft.generatedScene) return;
+  const handleMakeBasicVersion = async () => {
+    if (makingBasicVersion) return;
+    setMakingBasicVersion(true);
+    try {
+      const { sceneDoc, modelUsed } = await generateBasicFallbackProject({
+        title: draft.title,
+        mode: draft.mode,
+        promptText: draft.promptText,
+        scriptText: draft.scriptText,
+        uploadedFileName: draft.uploadedFileName,
+        uploadedFileType: draft.uploadedFileType,
+        uploadedImageId: draft.uploadedImageId,
+        uploadedTextContent: draft.uploadedTextContent,
+        aspect: draft.aspect,
+        duration: draft.duration,
+        customDurationSeconds: draft.customDurationSeconds,
+        resolution: settings.defaultResolution,
+      });
 
+      setDraft({
+        title: draft.title.trim() || sceneDoc.meta.title,
+        generatedScene: sceneDoc,
+        generatedModelUsed: modelUsed,
+      });
+      setCurrentTime(0);
+      setShowEditorPane(false);
+      setGenError('');
+      setGenProgress({ stage: 'idle', message: '', percent: 100, modelUsed });
+      setGenerating(false);
+
+      addToast({
+        type: 'info',
+        title: 'Created basic version',
+        message: `${sceneDoc.scenes.length} clean scenes built locally.`,
+      });
+
+      if (user) {
+        try {
+          await persistProjectToSupabase({
+            title: draft.title.trim() || sceneDoc.meta.title,
+            generatedScene: sceneDoc,
+            modelUsed,
+            status: 'ready',
+          });
+        } catch {
+          // Local mirror already saved
+        }
+      }
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Could not build basic version',
+        message: err instanceof Error ? err.message : 'Unexpected error',
+      });
+    } finally {
+      setMakingBasicVersion(false);
+    }
+  };
+
+  const handleAiEdit = async () => {
+    if (!aiEditPrompt.trim() || !draft.generatedScene || isAiEditing) return;
     setIsAiEditing(true);
     setAiEditScanY(0);
 
@@ -734,41 +683,10 @@ export function NewProjectView() {
     }, 30);
 
     try {
-      const requestedEdit = aiEditPrompt.trim();
-
-      if (isCodeMode && draft.generatedCodeHtml) {
-        const edited = await editCodeVideoWithAi({
-          currentHtml: draft.generatedCodeHtml,
-          instruction: requestedEdit,
-          title: draft.title || 'Visual Story',
-          aspect: draft.aspect,
-          durationSec: draft.generatedCodeDuration || 30,
-          styleDirection: draft.styleDirection,
-          model: activeModel || undefined,
-        });
-
-        clearInterval(scanInterval);
-        setAiEditScanY(100);
-
-        setDraft({
-          generatedCodeHtml: edited.html,
-          generatedModelUsed: edited.modelUsed,
-        });
-        scheduleAutosave({
-          generationMode: 'code',
-          codeHtml: edited.html,
-          durationSec: draft.generatedCodeDuration || 30,
-          modelUsed: edited.modelUsed,
-        });
-        setAiEditPrompt('');
-        addToast({ type: 'success', title: 'AI edit applied', message: requestedEdit });
-        return;
-      }
-
       const { callGemini } = await import('@/services/gemini');
       const currentSceneJson = JSON.stringify(draft.generatedScene, null, 2);
       const editPrompt = `You are editing a video's Scene JSON for JEXRA.
-The user wants: "${requestedEdit}"
+The user wants: "${aiEditPrompt.trim()}"
 Current Scene JSON:
 ${currentSceneJson}
 
@@ -779,7 +697,6 @@ Rules:
 4. Valid JSON only.`;
 
       const result = await callGemini(editPrompt, {
-        model: activeModel || undefined,
         maxOutputTokens: 8192,
         temperature: 0.3,
         responseMimeType: 'application/json',
@@ -789,18 +706,10 @@ Rules:
       setAiEditScanY(100);
 
       const cleaned = result.text.replace(/```json|```/g, '').trim();
-      let updatedDoc: SceneDocument;
-      try {
-        updatedDoc = JSON.parse(cleaned) as SceneDocument;
-      } catch {
-        throw new Error('Could not parse that visual edit cleanly. Please rephrase your request.');
-      }
-      if (!updatedDoc || !Array.isArray(updatedDoc.scenes) || updatedDoc.scenes.length === 0) {
-        throw new Error('The updated scenes were incomplete. Please try rephrasing your change.');
-      }
+      const updatedDoc = JSON.parse(cleaned) as SceneDocument;
       updateSceneDocAndAutosave(updatedDoc);
       setAiEditPrompt('');
-      addToast({ type: 'success', title: 'AI edit applied', message: requestedEdit });
+      addToast({ type: 'success', title: 'AI edit applied', message: aiEditPrompt });
     } catch (err) {
       clearInterval(scanInterval);
       const msg = err instanceof Error ? err.message : 'AI edit failed';
@@ -859,8 +768,6 @@ Rules:
         sceneDoc: draft.generatedScene,
         sceneIndex: index,
         uploadedImageId: draft.uploadedImageId || undefined,
-        pace: draft.pace ?? 'normal',
-        paletteId: draft.paletteId || undefined,
         model: activeModel || undefined,
       });
       const nextScenes = draft.generatedScene.scenes.map((s, i) =>
@@ -911,9 +818,9 @@ Rules:
 
   const activeChecklistStep = useMemo(() => {
     const pct = genProgress.percent ?? 0;
-    if (pct >= 82) return 3;
-    if (pct >= 60) return 2;
-    if (pct >= 10) return 1;
+    if (pct >= 85) return 3;
+    if (pct >= 15) return 2;
+    if (pct >= 5) return 1;
     return 0;
   }, [genProgress.percent]);
 
@@ -983,7 +890,11 @@ Rules:
     else if (draft.duration === 'custom') {
       targetSec = Math.min(180, Math.max(10, draft.customDurationSeconds || 45));
     } else {
-      targetSec = isScriptInput ? Math.min(180, Math.max(15, Math.round(words / 2.4))) : 45;
+      targetSec = isScriptInput
+        ? Math.min(180, Math.max(15, Math.round(words / 2.4)))
+        : words < 12
+          ? 30
+          : 45;
     }
 
     const estSec = Math.round(10 + 0.35 * targetSec);
@@ -1011,8 +922,12 @@ Rules:
     const isErrorStage = genProgress.stage === 'error';
     const pct = Math.max(0, Math.min(100, genProgress.percent ?? 0));
     const remainingSec =
-      !isErrorStage && pct >= 5 && pct < 100 && genElapsedSec > 0
-        ? Math.max(1, Math.round((genElapsedSec * (100 - pct)) / pct))
+      !isErrorStage && pct < 100
+        ? genProgress.estimatedRemainingSec !== undefined
+          ? genProgress.estimatedRemainingSec
+          : pct >= 5 && genElapsedSec > 0
+            ? Math.max(1, Math.round((genElapsedSec * (100 - pct)) / pct))
+            : null
         : null;
 
     const frameSizeClass =
@@ -1069,7 +984,7 @@ Rules:
 
         {/* Vertical 4-stage checklist */}
         <div className="w-full max-w-xs space-y-2.5" aria-label="Generation progress">
-          {DIRECTOR_CHECKLIST_STEPS.map((step, idx) => {
+          {GENERATION_CHECKLIST_STEPS.map((step, idx) => {
             const done = !isErrorStage && (pct >= 100 || activeChecklistStep > idx);
             const active = !isErrorStage && pct < 100 && activeChecklistStep === idx;
             return (
@@ -1103,6 +1018,11 @@ Rules:
         {/* Percent + remaining time + model name */}
         {!isErrorStage && (
           <div className="text-center space-y-1">
+            {genProgress.message && (
+              <p className="text-xs font-medium text-[var(--jx-text)]">
+                {genProgress.message}
+              </p>
+            )}
             <p className="text-xs text-[var(--jx-text-2)]">
               {pct}% complete
               {remainingSec !== null ? ` · ~${remainingSec}s remaining` : ''}
@@ -1117,7 +1037,7 @@ Rules:
         {isErrorStage && (
           <div
             role="alert"
-            className="w-full max-w-sm rounded-[16px] bg-[var(--jx-surface)] border border-[var(--jx-border)] p-4 space-y-3 text-center"
+            className="w-full max-w-md rounded-[16px] bg-[var(--jx-surface)] border border-[var(--jx-border)] p-4 space-y-3 text-center"
           >
             <div className="flex items-start justify-center gap-2 text-[var(--jx-text)]">
               <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
@@ -1134,6 +1054,15 @@ Rules:
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Try again</span>
               </button>
+              <button
+                type="button"
+                onClick={() => void handleMakeBasicVersion()}
+                disabled={makingBasicVersion}
+                className="min-h-[44px] px-4 rounded-xl bg-[var(--jx-surface-2)] border border-[var(--jx-border)] text-xs font-medium text-[var(--jx-text)] inline-flex items-center gap-1.5 disabled:opacity-60"
+              >
+                {makingBasicVersion && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{makingBasicVersion ? 'Building...' : 'Make a basic version'}</span>
+              </button>
               <Link
                 href="/settings"
                 className={`min-h-[44px] px-4 rounded-xl bg-[var(--jx-surface-2)] text-xs font-medium inline-flex items-center ${
@@ -1149,43 +1078,8 @@ Rules:
     );
   }
 
-  if (!hasGeneratedPreview || showEditorPane) {
+  if (!draft.generatedScene || showEditorPane) {
     const settingRows: ProjectSettingRow[] = [
-      {
-        id: 'engine',
-        label: 'Mode',
-        control: (
-          <div className="inline-flex flex-wrap items-center gap-1">
-            {([
-              { key: 'json', label: 'JSON' },
-              { key: 'code', label: 'Code' },
-            ] as const).map((opt) => {
-              const active = draft.generationMode === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => setDraft({ generationMode: opt.key })}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs transition-colors duration-150 ease-out ${
-                    active
-                      ? 'bg-[var(--jx-surface-2)] text-[var(--jx-text)] font-medium'
-                      : 'text-[var(--jx-text-2)] hover:text-[var(--jx-text)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        ),
-        extra: (
-          <p className="text-[11px] text-[var(--jx-text-3)] text-right">
-            {draft.generationMode === 'code'
-              ? 'Custom animated canvas motion directed by AI'
-              : 'Structured scene blueprint with fast MP4 export'}
-          </p>
-        ),
-      },
       {
         id: 'length',
         label: 'Length',
@@ -1264,6 +1158,33 @@ Rules:
                 </button>
               );
             })}
+          </div>
+        ),
+      },
+      {
+        id: 'review-ai',
+        label: 'Review with AI',
+        control: (
+          <div className="flex items-center gap-2.5">
+            <span className="text-[11px] text-[var(--jx-text-3)]">Uses more tokens</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(settings.reviewWithAi)}
+              aria-label="Review with AI"
+              onClick={() => updateSettings({ reviewWithAi: !settings.reviewWithAi })}
+              className={`w-10 h-6 rounded-full p-0.5 transition-colors duration-150 ${
+                settings.reviewWithAi
+                  ? 'bg-emerald-500'
+                  : 'bg-[var(--jx-surface-2)] border border-[var(--jx-border)]'
+              }`}
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform duration-150 ${
+                  settings.reviewWithAi ? 'translate-x-4' : 'translate-x-0'
+                }`}
+              />
+            </button>
           </div>
         ),
       },
@@ -1360,18 +1281,6 @@ Rules:
             onChange={(e) => handleCreativeTextChange(e.target.value)}
             className="w-full min-h-[120px] max-h-[320px] bg-transparent text-sm text-[var(--jx-text)] placeholder:text-[var(--jx-text-3)] leading-relaxed resize-none focus:outline-none"
           />
-
-          <div className="pt-2 border-t border-[var(--jx-border)]">
-            <input
-              id="proj-style-direction"
-              type="text"
-              maxLength={240}
-              placeholder="Style direction (optional) — e.g. investigative case file, map route documentary, bold stats"
-              value={draft.styleDirection}
-              onChange={(e) => setDraft({ styleDirection: e.target.value })}
-              className="w-full min-h-[36px] bg-transparent text-xs text-[var(--jx-text)] placeholder:text-[var(--jx-text-3)] focus:outline-none"
-            />
-          </div>
 
           {/* Attached file preview if present or upload drawer opened */}
           {(draft.uploadedFileName || uploadOpen) && (
@@ -1522,6 +1431,15 @@ Rules:
     );
   }
 
+  const aspectRatioValue =
+    draft.generatedScene.meta.aspect === '16:9'
+      ? '16/9'
+      : draft.generatedScene.meta.aspect === '1:1'
+        ? '1/1'
+        : draft.generatedScene.meta.aspect === '4:5'
+          ? '4/5'
+          : '9/16';
+
   return (
     <div className="flex flex-col h-screen bg-[#09090b] overflow-hidden">
       {/* [1] TOP BAR */}
@@ -1541,15 +1459,6 @@ Rules:
           <span className="text-sm font-medium text-zinc-300 truncate max-w-[140px]">
             {draft.title || 'Preview'}
           </span>
-          {isCodeMode ? (
-            <span className="hidden sm:inline-flex items-center text-[10px] font-mono text-[#F5C451] bg-[#F5C451]/10 border border-[#F5C451]/20 px-2 py-0.5 rounded-full truncate max-w-[160px]">
-              {draft.styleDirection.trim() || 'Live Motion'}
-            </span>
-          ) : draft.generatedScene?.meta.style ? (
-            <span className="hidden sm:inline-flex items-center text-[10px] font-mono text-[#F5C451] bg-[#F5C451]/10 border border-[#F5C451]/20 px-2 py-0.5 rounded-full truncate">
-              {getStyleById(draft.generatedScene.meta.style).name}
-            </span>
-          ) : null}
         </div>
 
         <div className="flex items-center gap-2">
@@ -1570,7 +1479,7 @@ Rules:
           <button
             type="button"
             onClick={() => setExportOpen(true)}
-            aria-label="Export video"
+            aria-label="Export MP4"
             className="min-w-[44px] min-h-[44px] rounded-xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center hover:bg-white/[0.1] transition-colors"
           >
             <Download className="w-4 h-4 text-zinc-400" />
@@ -1585,23 +1494,17 @@ Rules:
       </div>
 
       {/* [2] VIDEO AREA */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden bg-black min-h-0 p-3 sm:p-5">
-        <div className="w-full max-w-2xl mx-auto relative">
+      <div className="flex-1 flex items-center justify-center relative overflow-hidden bg-black min-h-0">
+        <div
+          className="relative"
+          style={{ aspectRatio: aspectRatioValue, maxHeight: '100%', maxWidth: '100%' }}
+        >
           <PreviewPlayer
             projectId={draft.id}
-            generationMode={draft.generationMode}
             sceneDoc={draft.generatedScene}
-            codeHtml={draft.generatedCodeHtml}
-            codeTitle={draft.title || 'Visual Story'}
-            codeAspect={draft.aspect}
-            codeDurationSec={draft.generatedCodeDuration || 30}
             currentTime={currentTime}
             onTimeChange={setCurrentTime}
             onExportSaved={() => refreshProjectExports(draft.id)}
-            onSwitchToJsonMode={() => {
-              setDraft({ generationMode: 'json' });
-              setShowEditorPane(true);
-            }}
           />
 
           {/* AI SCAN ANIMATION OVERLAY */}
@@ -1610,7 +1513,7 @@ Rules:
               isAiEditing ? 'opacity-100' : 'opacity-0'
             }`}
           >
-            <div className="absolute inset-0 bg-[#09090b]/40 rounded-[20px]" />
+            <div className="absolute inset-0 bg-[#09090b]/40" />
 
             <div
               className="absolute left-0 right-0 h-[2px] transition-none"
@@ -1633,7 +1536,7 @@ Rules:
             )}
 
             <div
-              className={`absolute inset-0 bg-[#F5C451]/5 transition-opacity duration-500 rounded-[20px] ${
+              className={`absolute inset-0 bg-[#F5C451]/5 transition-opacity duration-500 ${
                 aiEditScanY >= 95 ? 'opacity-100' : 'opacity-0'
               }`}
             />
@@ -1688,19 +1591,9 @@ Rules:
       <ExportModal
         open={exportOpen}
         projectId={draft.id}
-        generationMode={draft.generationMode}
         sceneDoc={draft.generatedScene}
-        codeHtml={draft.generatedCodeHtml}
-        codeTitle={draft.title || 'Visual Story'}
-        codeAspect={draft.aspect}
-        codeDurationSec={draft.generatedCodeDuration || 30}
         onClose={() => setExportOpen(false)}
         onExportSaved={() => refreshProjectExports(draft.id)}
-        onSwitchToJsonMode={() => {
-          setExportOpen(false);
-          setDraft({ generationMode: 'json' });
-          setShowEditorPane(true);
-        }}
       />
     </div>
   );

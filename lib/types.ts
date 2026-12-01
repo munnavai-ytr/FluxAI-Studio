@@ -1,10 +1,8 @@
 import type { SceneDocument } from './sceneSchema';
-import type { VideoPace, VideoStyleId } from './styles';
 
 export type AspectRatio = '9:16' | '16:9' | '1:1' | '4:5';
 export type DurationPreset = 'auto' | '15s' | '30s' | '60s' | 'custom';
 export type ProjectMode = 'idea' | 'script' | 'upload';
-export type GenerationMode = 'json' | 'code';
 export type ProjectStatus = 'draft' | 'queued' | 'processing' | 'ready' | 'failed';
 export type KeyType = 'free' | 'paid';
 export type VideoResolution = '480p' | '720p' | '1080p';
@@ -29,14 +27,11 @@ export interface ProjectSceneData {
   resolution?: VideoResolution;
   fps?: VideoFps;
   templateId?: string;
-  style?: VideoStyleId;
+  /** Legacy ignored fields kept for reading old saved projects */
+  style?: string;
   paletteId?: string;
-  pace?: VideoPace;
-  generationMode?: GenerationMode;
-  styleDirection?: string;
+  pace?: string;
   generatedScene?: SceneDocument;
-  generatedCodeHtml?: string;
-  generatedCodeDuration?: number;
   generatedModelUsed?: string;
 }
 
@@ -74,17 +69,41 @@ export interface ExportErrorInfo {
   timestamp: string;
 }
 
-export interface GenerationReport {
+export interface EngineCallLogItem {
+  id: string;
+  label: string;
+  startMs: number;
+  durationMs: number;
+  model: string;
+  promptTokens: number;
+  outputTokens: number;
+  thoughtTokens: number;
+  finishReason: string;
+  status: 'ok' | 'salvaged' | 'error' | 'timeout' | 'aborted';
+  error?: string;
+}
+
+export interface EngineGenerationReport {
   calls: number;
   promptTokens: number;
   outputTokens: number;
+  thoughtTokens: number;
   totalTokens: number;
+  finishReason: string;
   stageTimesMs: Record<string, number>;
-  shotsPerKit: Record<string, number>;
-  customShotsCount: number;
-  qualityFixes: number;
-  look: string;
   modelUsed: string;
+  look: string;
+  shotsPerKind: Record<string, number>;
+  componentsUsed: Record<string, number>;
+  qualityFixes: number;
+  fallbackUsed: boolean;
+  fallbackReason?: string;
+  lastError?: string;
+  textOnlyBeforePercent?: number;
+  textOnlyAfterPercent?: number;
+  deadlineMs?: number;
+  totalDurationMs?: number;
+  callTimeline: EngineCallLogItem[];
   createdAt: string;
 }
 
@@ -154,6 +173,7 @@ export interface AppSettings {
   defaultFps: VideoFps;
   lowEndMode: boolean;
   lowEndAutoDetected: boolean;
+  reviewWithAi: boolean;
   theme: ThemePreference;
 }
 
@@ -172,13 +192,6 @@ export interface NewProjectDraft {
   uploadedTextContent: string;
   uploadedImageDataUrl: string;
   templateId?: string;
-  style?: VideoStyleId;
-  paletteId?: string;
-  pace?: VideoPace;
-  generationMode: GenerationMode;
-  styleDirection: string;
   generatedScene: SceneDocument | null;
-  generatedCodeHtml?: string | null;
-  generatedCodeDuration?: number;
   generatedModelUsed: string | null;
 }

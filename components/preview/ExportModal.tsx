@@ -14,25 +14,17 @@ import {
   Share2,
   X,
 } from 'lucide-react';
-import { getDimensionsForAspect, SceneDocument } from '@/lib/sceneSchema';
-import type { AspectRatio, ExportErrorInfo, GenerationMode } from '@/lib/types';
+import type { SceneDocument } from '@/lib/sceneSchema';
+import type { ExportErrorInfo } from '@/lib/types';
 import type { ExportProgress, ExportResult } from '@/services/mp4Exporter';
-import { instrumentCodeHtmlForPreview } from '@/services/codeVideoGenerator';
-import { saveExportedVideo } from '@/lib/cryptoVault';
 import { useAppStore } from '@/store/useAppStore';
 
 interface ExportModalProps {
   open: boolean;
   projectId?: string;
-  generationMode?: GenerationMode;
-  sceneDoc?: SceneDocument | null;
-  codeHtml?: string | null;
-  codeTitle?: string;
-  codeAspect?: AspectRatio;
-  codeDurationSec?: number;
+  sceneDoc: SceneDocument;
   onClose: () => void;
   onExportSaved?: (result: ExportResult) => void;
-  onSwitchToJsonMode?: () => void;
 }
 
 function formatEta(sec: number): string {
@@ -89,15 +81,9 @@ function buildTechnicalDetailsText(
 export function ExportModal({
   open,
   projectId,
-  generationMode = 'json',
   sceneDoc,
-  codeHtml,
-  codeTitle = 'JEXRA Video',
-  codeAspect = '9:16',
-  codeDurationSec = 30,
   onClose,
   onExportSaved,
-  onSwitchToJsonMode,
 }: ExportModalProps) {
   const settings = useAppStore((s) => s.settings);
   const addToast = useAppStore((s) => s.addToast);
@@ -105,7 +91,6 @@ export function ExportModal({
 
   const abortRef = useRef<AbortController | null>(null);
   const objectUrlRef = useRef<string | null>(null);
-  const codeIframeRef = useRef<HTMLIFrameElement | null>(null);
 
   const [status, setStatus] = useState<'exporting' | 'done' | 'error'>('exporting');
   const [progress, setProgress] = useState<ExportProgress | null>(null);
@@ -115,11 +100,6 @@ export function ExportModal({
   const [attemptErrors, setAttemptErrors] = useState<ExportErrorInfo[]>([]);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [codeRecordSrcDoc, setCodeRecordSrcDoc] = useState<string | null>(null);
-  const [codeRecordDims, setCodeRecordDims] = useState<{ width: number; height: number }>({
-    width: 1080,
-    height: 1920,
-  });
 
   const revokeUrl = useCallback(() => {
     if (objectUrlRef.current) {
@@ -142,52 +122,6 @@ export function ExportModal({
     setDetailsOpen(false);
     setResult(null);
     setProgress(null);
-    setCodeRecordSrcDoc(null);
-
-    if (generationMode === 'code') {
-      if (!codeHtml) {
-        setStatus('error');
-        setErrorMsg('No visual motion scene is available to export yet.');
-        return;
-      }
-
-      const dims = getDimensionsForAspect(codeAspect, settings.defaultResolution);
-      const fps = settings.lowEndMode ? 24 : settings.defaultFps;
-      const safeDuration = Math.max(4, Math.min(90, Math.round(codeDurationSec || 25)));
-      setCodeRecordDims(dims);
-      setProgress({
-        engine: 'mediarecorder',
-        isRealtimeFallback: true,
-        percent: 2,
-        currentFrame: 0,
-        totalFrames: safeDuration * fps,
-        etaSec: safeDuration,
-        width: dims.width,
-        height: dims.height,
-        fps,
-        statusMessage: 'Capturing live motion canvas...',
-        attempt: 1,
-        totalAttempts: 1,
-        attemptLabel: 'Live canvas capture',
-        attemptErrors: [],
-      });
-
-      setCodeRecordSrcDoc(
-        instrumentCodeHtmlForPreview(codeHtml, {
-          title: codeTitle,
-          durationSec: safeDuration,
-          autoRecord: true,
-          recordFps: fps,
-        })
-      );
-      return;
-    }
-
-    if (!sceneDoc) {
-      setStatus('error');
-      setErrorMsg('No video scenes found to export.');
-      return;
-    }
 
     try {
       // Lazy-load export engine + mp4-muxer only when user exports
@@ -271,12 +205,7 @@ export function ExportModal({
     }
   }, [
     projectId,
-    generationMode,
     sceneDoc,
-    codeHtml,
-    codeTitle,
-    codeAspect,
-    codeDurationSec,
     settings.defaultResolution,
     settings.defaultFps,
     settings.lowEndMode,
@@ -284,131 +213,6 @@ export function ExportModal({
     onExportSaved,
     addToast,
     setLastExportError,
-  ]);
-
-  // Listen for Code Mode sandboxed iframe canvas recorder messages
-  useEffect(() => {
-    if (!open || generationMode !== 'code' || !codeRecordSrcDoc) return;
-
-    const dims = codeRecordDims;
-    const fps = settings.lowEndMode ? 24 : settings.defaultFps;
-    const safeDuration = Math.max(4, Math.min(90, Math.round(codeDurationSec || 25)));
-
-    const onMessage = async (ev: MessageEvent) => {
-      if (ev.source !== codeIframeRef.current?.contentWindow) return;
-      const data = ev.data as
-        | { type: 'jexra-record-progress'; percent?: number }
-        | { type: 'jexra-record-done'; mimeType?: string; buffer?: ArrayBuffer }
-        | { type: 'jexra-record-error'; reason?: string; message?: string }
-        | undefined;
-      if (!data || typeof data.type !== 'string') return;
-
-      if (data.type === 'jexra-record-progress') {
-        const pct = Math.max(0, Math.min(99, Number(data.percent ?? 0)));
-        const remSec = Math.max(0, Math.round((safeDuration * (100 - pct)) / 100));
-        setProgress({
-          engine: 'mediarecorder',
-          isRealtimeFallback: true,
-          percent: pct,
-          currentFrame: Math.round((pct / 100) * safeDuration * fps),
-          totalFrames: safeDuration * fps,
-          etaSec: remSec,
-          width: dims.width,
-          height: dims.height,
-          fps,
-          statusMessage: 'Recording animated frames...',
-          attempt: 1,
-          totalAttempts: 1,
-          attemptLabel: 'Live canvas capture',
-          attemptErrors: [],
-        });
-      } else if (data.type === 'jexra-record-done' && data.buffer) {
-        const mimeType = data.mimeType || 'video/webm';
-        const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
-        const safeBase =
-          (codeTitle || 'jexra-video')
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/gi, '-')
-            .replace(/^-|-$/g, '') || 'jexra-video';
-        const filename = `${safeBase}.${ext}`;
-        const blob = new Blob([data.buffer], { type: mimeType });
-        const exportId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-
-        try {
-          if (projectId) {
-            await saveExportedVideo({
-              id: exportId,
-              projectId,
-              title: codeTitle || 'JEXRA Video',
-              filename,
-              mimeType,
-              sizeBytes: blob.size,
-              width: dims.width,
-              height: dims.height,
-              fps,
-              duration: safeDuration,
-              engine: 'mediarecorder',
-              blob,
-              createdAt: new Date().toISOString(),
-            });
-          }
-        } catch {
-          // Non-fatal IndexedDB mirror failure
-        }
-
-        const url = URL.createObjectURL(blob);
-        objectUrlRef.current = url;
-        const resObj: ExportResult = {
-          exportId,
-          blob,
-          filename,
-          mimeType,
-          sizeBytes: blob.size,
-          width: dims.width,
-          height: dims.height,
-          fps,
-          duration: safeDuration,
-          engine: 'mediarecorder',
-          attemptUsed: 1,
-          attemptErrors: [],
-        };
-        setCodeRecordSrcDoc(null);
-        setDownloadUrl(url);
-        setResult(resObj);
-        setStatus('done');
-        onExportSaved?.(resObj);
-        addToast({
-          type: 'success',
-          title: 'Video exported',
-          message: `${filename} (${formatSize(blob.size)}) ready to save.`,
-        });
-      } else if (data.type === 'jexra-record-error') {
-        setCodeRecordSrcDoc(null);
-        setStatus('error');
-        setErrorMsg(
-          data.reason === 'no-canvas'
-            ? 'This live motion scene uses HTML/CSS layers instead of a recordable canvas. Switch to JSON Mode for native MP4 export.'
-            : data.message || 'Direct canvas video capture is unavailable in this browser.'
-        );
-      }
-    };
-
-    window.addEventListener('message', onMessage);
-    return () => {
-      window.removeEventListener('message', onMessage);
-    };
-  }, [
-    open,
-    generationMode,
-    codeRecordSrcDoc,
-    codeRecordDims,
-    codeTitle,
-    codeDurationSec,
-    projectId,
-    settings.lowEndMode,
-    settings.defaultFps,
-    onExportSaved,
-    addToast,
   ]);
 
   useEffect(() => {
@@ -420,7 +224,6 @@ export function ExportModal({
     return () => {
       clearTimeout(timer);
       abortRef.current?.abort();
-      setCodeRecordSrcDoc(null);
       revokeUrl();
     };
   }, [open, startExport, revokeUrl]);
@@ -468,7 +271,7 @@ export function ExportModal({
         (!navigator.canShare || navigator.canShare({ files: [file] }))
       ) {
         await navigator.share({
-          title: sceneDoc?.meta.title || codeTitle,
+          title: sceneDoc.meta.title,
           text: `Created with JEXRA (${result.width}x${result.height})`,
           files: [file],
         });
@@ -740,18 +543,6 @@ export function ExportModal({
                   <span>Copy details</span>
                 </button>
               )}
-              {generationMode === 'code' && onSwitchToJsonMode && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onSwitchToJsonMode();
-                  }}
-                  className="w-full min-h-[44px] rounded-xl bg-zinc-100 dark:bg-white/[0.08] hover:bg-zinc-200 dark:hover:bg-white/[0.14] text-xs font-semibold text-zinc-900 dark:text-zinc-100"
-                >
-                  Switch to JSON Mode for MP4 Export
-                </button>
-              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -769,17 +560,6 @@ export function ExportModal({
               </button>
             </div>
           </div>
-        )}
-
-        {open && generationMode === 'code' && codeRecordSrcDoc && (
-          <iframe
-            ref={codeIframeRef}
-            title="Video Export Capture"
-            srcDoc={codeRecordSrcDoc}
-            sandbox="allow-scripts"
-            style={{ width: codeRecordDims.width, height: codeRecordDims.height }}
-            className="fixed -left-[9999px] top-0 pointer-events-none opacity-0 border-0"
-          />
         )}
       </div>
     </div>
