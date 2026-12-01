@@ -49,3 +49,19 @@
 - [ ] V2-4c. Honest failure in `services/engine/index.ts` & `NewProjectView.tsx`: total failure shows real reason + "Try again" + "Make a basic version"; partial fallback shows warning toast.
 - [ ] V2-5a/b/c. Visual richness gate (`<=30%` text-only before/after tracking), typography floors (`>=6.5%` headline, `>=4%` body), and consistent gentle motion language.
 - [ ] V2-6a/b/c. Extended self-test (salvage, all kinds x 4 aspects, mock transport timeouts/429/truncation/deadline, smart fallback, percent liveness), live-path audit, compile + lint + `tsc --noEmit`.
+
+## CRAFT 1
+- [x] 1a. Create `lib/engine/tokens.ts` (`S = min(width, height)`, type scale, floors, spacing, corner radius, stroke, `px()`, `sizeFor()`, `ctx.S` + `ctx.typeScale`).
+- [x] 1b. Replace hardcoded `fontSize`, size, radius, and stroke literals across `lib/engine/components/*`, `fallback.ts`, `slots.ts`, `layout.ts`, `sceneKinds.ts` with tokens (portrait & landscape share font tokens).
+- [x] 1c. Update `lib/engine/quality.ts` text floors to token floors (`headline >= 0.07 S`, `body >= 0.04 S`, `caption >= 0.032 S`, `ui >= 0.028 S`); shrink only down to floor, then re-wrap or shorten text.
+- [x] 2a. Hero & layout: dominant hero per shot (`icon >= 0.28 S`, `number` display `0.115 S`, chart/UI `>= 60%`/`70%` width, art `>= 50%` width), `heroBox()` in `layout.ts`, portrait hero-top/text-below and landscape alternating left/right.
+- [x] 2b. Content block fills ~12% to 88% height in portrait and ~84–86% width.
+- [x] 2c. Deterministic depth backgrounds on every shot (2–3 drifting blobs, subtle grain skipped in `lowEndMode`, vignette, edge-anchored accent motif).
+- [x] 2d. Ink coverage metric (90px diff with vs without layers, target 0.18–0.55) and auto-upgrade in `editor.ts` when `< 0.16` (scale hero <= 1.35x, backdrop card, bigger motif, logged actions).
+- [x] 3a. Role-based entrance animations (`wordByWord`/`highlightSweep`, `popIn`/`backOut`, `countUp`, staggered `slideRight` 0.12s, `drawOn`/`growBar`, cursor+ripple) with first visible change `<= 0.3s`.
+- [x] 3b. Emphasis beat (`pulse`), slow camera push `1.00 -> 1.08` alternating with gentle drift, drifting blobs, `0.8s` calm hold at end.
+- [x] 3c. At least 3 distinct motion types per shot and zero consecutive repeats rotating `push`, `slide`, `zoom`, `wipe`, `fade`.
+- [x] 4. Quality Checker v2 (`quality.ts`): token floors, ink coverage 0.16–0.60, hero present & large enough, `>= 3` motion types, zero text-only shots, ordered auto-fix with before/after records.
+- [x] 5a. `SettingsView.tsx`: move all dev/debug/report/test/export/metrics tools into one collapsed-by-default `"Developer"` section.
+- [x] 6a. `lib/engine/benchmark.ts` + `"Visual metrics"` panel inside `"Developer"` section (BEFORE vs AFTER across all 4 aspects).
+- [x] 6b. Update `sampleBlueprint.ts` and `selfTest.ts` with Craft thresholds across all 4 aspects + `<= 0.3s` blank-frame check; execute tests and verify compile + lint + `tsc --noEmit`.

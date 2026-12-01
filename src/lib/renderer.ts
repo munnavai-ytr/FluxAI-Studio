@@ -1043,7 +1043,8 @@ function computeFittedTextLayout(
   let fontSize = baseFontPx;
   let lines: string[] = [];
   let lineHeight = fontSize * lineHeightMultiplier;
-  const minFont = Math.max(11, Math.round(baseFontPx * 0.42));
+  const floor11 = Math.max(2, Math.round(11 * Math.min(1, baseFontPx / 14)));
+  const minFont = Math.max(floor11, baseFontPx * 0.42);
   const stylePrefix = italic ? 'italic ' : '';
 
   for (let step = 0; step < 12; step++) {
@@ -1054,7 +1055,7 @@ function computeFittedTextLayout(
     if (totalH <= maxHeightPx || fontSize <= minFont) {
       break;
     }
-    fontSize = Math.max(minFont, Math.round(fontSize * 0.88));
+    fontSize = Math.max(minFont, fontSize * 0.88);
   }
 
   const result: WrappedLayout = { fontSize, lines, lineHeight };
@@ -1257,7 +1258,8 @@ function computeFittedStyledLayout(
     italic
   );
   let lineHeight = fontSize * lineHeightMultiplier;
-  const minFont = Math.max(11, Math.round(baseFontPx * 0.42));
+  const floor11 = Math.max(2, Math.round(11 * Math.min(1, baseFontPx / 14)));
+  const minFont = Math.max(floor11, baseFontPx * 0.42);
 
   for (let step = 0; step < 12; step++) {
     lineHeight = fontSize * lineHeightMultiplier;
@@ -1265,7 +1267,7 @@ function computeFittedStyledLayout(
     if (totalH <= maxHeightPx || fontSize <= minFont) {
       break;
     }
-    fontSize = Math.max(minFont, Math.round(fontSize * 0.88));
+    fontSize = Math.max(minFont, fontSize * 0.88);
     wrapped = wrapStyledRunsAtFontSize(
       ctx,
       runs,
@@ -1805,45 +1807,6 @@ function renderSingleScene(
         ctx.lineTo(width, gy);
       }
       ctx.stroke();
-    } else if (bg.pattern === 'paper' && !lowEndMode) {
-      if (!cache.paperGrainCanvas) {
-        const tileSize = 180;
-        const surf = createOffscreenSurface(tileSize, tileSize);
-        if (surf?.ctx) {
-          const pctx = surf.ctx;
-          const rand = mulberry32(0x50415045);
-          for (let i = 0; i < 420; i++) {
-            const gx = rand() * tileSize;
-            const gy = rand() * tileSize;
-            const dark = rand() > 0.45;
-            pctx.fillStyle = dark ? 'rgba(40, 32, 20, 0.045)' : 'rgba(255, 255, 255, 0.06)';
-            pctx.fillRect(gx, gy, 1.2, 1.2);
-          }
-          pctx.lineWidth = 0.7;
-          for (let i = 0; i < 36; i++) {
-            const fx = rand() * tileSize;
-            const fy = rand() * tileSize;
-            const ang = rand() * Math.PI * 2;
-            const len = 4 + rand() * 9;
-            pctx.strokeStyle = rand() > 0.5 ? 'rgba(60, 48, 30, 0.035)' : 'rgba(255, 255, 255, 0.045)';
-            pctx.beginPath();
-            pctx.moveTo(fx, fy);
-            pctx.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len);
-            pctx.stroke();
-          }
-          cache.paperGrainCanvas = surf.canvas;
-        }
-      }
-      if (cache.paperGrainCanvas) {
-        const tileW = cache.paperGrainCanvas.width;
-        const tileH = cache.paperGrainCanvas.height;
-        ctx.globalAlpha = brightBg ? 0.85 : 0.45;
-        for (let ty = 0; ty < height; ty += tileH) {
-          for (let tx = 0; tx < width; tx += tileW) {
-            ctx.drawImage(cache.paperGrainCanvas, tx, ty);
-          }
-        }
-      }
     } else if (bg.pattern === 'board') {
       // Gloss sheen
       const gx = width * 0.28;
@@ -1886,6 +1849,50 @@ function renderSingleScene(
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  // 1c-2. Subtle deterministic film/paper grain overlay (skipped in lowEndMode)
+  if (!lowEndMode && (bg.pattern === 'paper' || bg.drift)) {
+    if (!cache.paperGrainCanvas) {
+      const tileSize = 180;
+      const surf = createOffscreenSurface(tileSize, tileSize);
+      if (surf?.ctx) {
+        const pctx = surf.ctx;
+        const rand = mulberry32(0x50415045);
+        for (let i = 0; i < 420; i++) {
+          const gx = rand() * tileSize;
+          const gy = rand() * tileSize;
+          const dark = rand() > 0.45;
+          pctx.fillStyle = dark ? 'rgba(40, 32, 20, 0.045)' : 'rgba(255, 255, 255, 0.06)';
+          pctx.fillRect(gx, gy, 1.2, 1.2);
+        }
+        pctx.lineWidth = 0.7;
+        for (let i = 0; i < 36; i++) {
+          const fx = rand() * tileSize;
+          const fy = rand() * tileSize;
+          const ang = rand() * Math.PI * 2;
+          const len = 4 + rand() * 9;
+          pctx.strokeStyle = rand() > 0.5 ? 'rgba(60, 48, 30, 0.035)' : 'rgba(255, 255, 255, 0.045)';
+          pctx.beginPath();
+          pctx.moveTo(fx, fy);
+          pctx.lineTo(fx + Math.cos(ang) * len, fy + Math.sin(ang) * len);
+          pctx.stroke();
+        }
+        cache.paperGrainCanvas = surf.canvas;
+      }
+    }
+    if (cache.paperGrainCanvas) {
+      const tileW = cache.paperGrainCanvas.width;
+      const tileH = cache.paperGrainCanvas.height;
+      ctx.save();
+      ctx.globalAlpha = bg.pattern === 'paper' ? (brightBg ? 0.85 : 0.45) : 0.22;
+      for (let ty = 0; ty < height; ty += tileH) {
+        for (let tx = 0; tx < width; tx += tileW) {
+          ctx.drawImage(cache.paperGrainCanvas, tx, ty);
+        }
+      }
+      ctx.restore();
+    }
   }
 
   // 1d. Background vignette
@@ -2159,10 +2166,11 @@ function renderSingleScene(
 
     // TEXT (supports counter, rich runs, writeOn, wordByWord, highlightSweep, typewriter, gradient)
     if (layer.type === 'text' && (layer.counter || (layer.runs && layer.runs.length > 0) || layer.text)) {
-      const baseFontPx = Math.max(14, (layer.fontSize ?? 48) * scaleFactor);
+      const sub360Ratio = Math.min(1, shortSide / 360);
+      const baseFontPx = Math.max(14 * sub360Ratio, (layer.fontSize ?? 48) * scaleFactor);
       const fontWeight = String(layer.fontWeight ?? '600');
       const resolvedLayerFont = layer.fontFamily ? getFontStackFromDOM(layer.fontFamily) : fontFamily;
-      const maxWidthPx = Math.max(80, (layer.maxWidth ?? 0.84) * width);
+      const maxWidthPx = Math.max(80 * sub360Ratio, (layer.maxWidth ?? 0.84) * width);
       const maxHeightPx = height * 0.76;
       const align = layer.align || 'center';
       const stylePrefix = layer.italic ? 'italic ' : '';

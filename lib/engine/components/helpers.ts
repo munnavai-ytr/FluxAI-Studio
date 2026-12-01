@@ -1,4 +1,11 @@
 import { SceneLayer, TextRun } from '@/lib/sceneSchema';
+import {
+  CANONICAL_S,
+  TYPE_FLOORS,
+  TypeRole,
+  inferTextRoleFromLayerId,
+  layerFontFor,
+} from '../tokens';
 import { Box, ComponentCompileContext } from '../types';
 
 export function clamp(val: number, min: number, max: number): number {
@@ -27,8 +34,8 @@ export function boxCenter(box: Box): { cx: number; cy: number } {
 export function shortenTextForLevel(raw: string, level: number): string {
   const clean = raw.trim();
   if (level <= 0 || !clean) return clean;
-  const maxChars = level === 1 ? 78 : 48;
-  const maxWords = level === 1 ? 11 : 7;
+  const maxChars = level === 1 ? 72 : level === 2 ? 46 : 30;
+  const maxWords = level === 1 ? 11 : level === 2 ? 7 : 5;
   const words = clean.split(/\s+/);
   let out = words.length > maxWords ? `${words.slice(0, maxWords).join(' ')}...` : clean;
   if (out.length > maxChars) {
@@ -37,10 +44,18 @@ export function shortenTextForLevel(raw: string, level: number): string {
   return out;
 }
 
+export function withAlphaHex(hex: string, alpha: number): string {
+  const rgb = parseRgb(hex);
+  if (!rgb) return hex;
+  const a = clamp(alpha, 0, 1);
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${Number(a.toFixed(2))})`;
+}
+
 export function parseHighlightRuns(
   rawText: string,
   baseColor: string,
-  accentColor: string
+  accentColor: string,
+  bgColorForHighlight?: string
 ): { text: string; runs?: TextRun[] } {
   if (!rawText.includes('**')) {
     return { text: rawText };
@@ -48,12 +63,18 @@ export function parseHighlightRuns(
   const parts = rawText.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
   if (parts.length === 0) return { text: rawText.replace(/\*\*/g, '') };
 
+  const softPillBg = withAlphaHex(accentColor, 0.22);
+  const hiTextColor = bgColorForHighlight
+    ? ensureReadableColor(accentColor, bgColorForHighlight, 3.2, baseColor)
+    : accentColor;
+
   const runs: TextRun[] = parts.map((part) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return {
         text: part.slice(2, -2),
-        color: accentColor,
+        color: hiTextColor,
         weight: '800',
+        bg: softPillBg,
       };
     }
     return {
@@ -156,61 +177,64 @@ export function makeTextLayer(
     idPrefix: string;
     text: string;
     box: Box;
-    fontSize: number;
+    role?: TypeRole;
+    boostToken?: number;
+    fontSize?: number;
     fontWeight?: string;
     color?: string;
     align?: 'left' | 'center' | 'right';
     start?: number;
     preset?: SceneLayer['animations'][number]['preset'];
+    extraAnimations?: SceneLayer['animations'];
     italic?: boolean;
     bgForContrast?: string;
+    lineHeight?: number;
   }
 ): SceneLayer {
   const raw = shortenTextForLevel(opts.text, ctx.shortenLevel);
+  const role: TypeRole = opts.role ?? inferTextRoleFromLayerId(`${opts.idPrefix}_`);
+  const tokenFont = layerFontFor(role, ctx.fontScale, opts.boostToken);
+  const roleFloor = Math.ceil(TYPE_FLOORS[role] * CANONICAL_S);
+  const finalFont =
+    opts.fontSize !== undefined
+      ? Math.max(roleFloor, Math.round(opts.fontSize * ctx.fontScale))
+      : tokenFont;
+
+  const effectiveBg = opts.bgForContrast || ctx.look.bg[0];
   const baseColor = ensureReadableColor(
     opts.color || ctx.look.text,
-    opts.bgForContrast || ctx.look.bg[0],
-    opts.fontSize >= 24 ? 3.2 : 4.5,
+    effectiveBg,
+    role === 'headline' || role === 'display' || role === 'title' ? 3.2 : 4.5,
     ctx.look.text
   );
-  const parsed = parseHighlightRuns(raw, baseColor, ctx.look.accent);
+  const parsed = parseHighlightRuns(raw, baseColor, ctx.look.accent, effectiveBg);
   const { cx, cy } = boxCenter(opts.box);
   const start = clamp(opts.start ?? ctx.delay, 0, Math.max(0, ctx.duration - 0.3));
-  const shortSide720 = 720;
-  const minFloor =
-    opts.idPrefix === 'title' || opts.idPrefix === 'fb_main'
-      ? Math.ceil(shortSide720 * 0.065) // >= 47px (6.5% of shorter side)
-      : opts.idPrefix === 'text' ||
-          opts.idPrefix === 'quote_txt' ||
-          opts.idPrefix === 'chk_txt' ||
-          opts.idPrefix === 'step_txt'
-        ? Math.ceil(shortSide720 * 0.04) // >= 29px (4% of shorter side)
-        : 18;
-  const scaledFont = Math.max(minFloor, Math.round(opts.fontSize * ctx.fontScale));
+
+  const baseAnim: SceneLayer['animations'][number] = {
+    preset: opts.preset ?? 'slideUp',
+    start,
+    duration: 0.48,
+    easing: 'easeOut',
+  };
 
   return {
     id: nextId(ctx, opts.idPrefix),
     type: 'text',
     text: parsed.text,
     ...(parsed.runs ? { runs: parsed.runs } : {}),
-    fontSize: scaledFont,
+    fontSize: finalFont,
     fontWeight: opts.fontWeight ?? '700',
     color: baseColor,
     align: opts.align ?? 'center',
-    maxWidth: clamp(opts.box.w, 0.14, 0.92),
+    maxWidth: clamp(opts.box.w, 0.14, 0.94),
+    lineHeight: opts.lineHeight,
     italic: opts.italic,
     x: clamp(cx, 0.05, 0.95),
     y: clamp(cy, 0.05, 0.95),
     anchor: 'center',
     start,
     end: ctx.duration,
-    animations: [
-      {
-        preset: opts.preset ?? 'slideUp',
-        start,
-        duration: 0.45,
-        easing: 'easeOut',
-      },
-    ],
+    animations: opts.extraAnimations ? [baseAnim, ...opts.extraAnimations] : [baseAnim],
   };
 }

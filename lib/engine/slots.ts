@@ -1,5 +1,6 @@
 import { pickIcon } from './iconPicker';
 import { EngineLook } from './looks';
+import { HERO_TOKENS } from './tokens';
 import { SceneKind, SceneTreeNode, ShotFxItem } from './types';
 
 export interface UiDemoBlockSlot {
@@ -87,7 +88,7 @@ export function ensureTreeHasVisual(
 ): SceneTreeNode {
   if (hasVisualInTree(tree)) return tree;
   const iconName = pickIcon(textHint, lang, kind);
-  const iconNode: SceneTreeNode = { n: 'icon', p: { name: iconName, size: 68 } };
+  const iconNode: SceneTreeNode = { n: 'icon', p: { name: iconName, sizeToken: HERO_TOKENS.icon } };
 
   if (tree.n === 'stack' && Array.isArray(tree.c)) {
     return {
@@ -152,7 +153,7 @@ export function slotsToTree(
         n: 'stack',
         p: { gap: 0.026, align: 'center' },
         c: [
-          { n: 'icon', p: { name: heroIcon, size: 68 } },
+          { n: 'icon', p: { name: heroIcon, sizeToken: HERO_TOKENS.icon } },
           { n: 'title', p: { text: headline, size: 'xl' } },
           ...(sub && sub !== headline ? [{ n: 'text', p: { text: sub } }] : []),
         ],
@@ -164,7 +165,7 @@ export function slotsToTree(
         n: 'stack',
         p: { gap: 0.026, align: 'center' },
         c: [
-          { n: 'icon', p: { name: heroIcon, size: 64 } },
+          { n: 'icon', p: { name: heroIcon, sizeToken: HERO_TOKENS.icon } },
           { n: 'badge', p: { text: 'OVERVIEW' } },
           { n: 'title', p: { text: headline, size: 'xl' } },
           ...(sub && sub !== headline ? [{ n: 'text', p: { text: sub } }] : []),
@@ -177,7 +178,7 @@ export function slotsToTree(
         n: 'stack',
         p: { gap: 0.028, align: 'center' },
         c: [
-          { n: 'icon', p: { name: heroIcon, size: 66 } },
+          { n: 'icon', p: { name: heroIcon, sizeToken: HERO_TOKENS.icon } },
           { n: 'title', p: { text: headline, size: 'lg' } },
           ...(sub && sub !== headline ? [{ n: 'text', p: { text: sub } }] : []),
         ],
@@ -189,7 +190,7 @@ export function slotsToTree(
         n: 'stack',
         p: { gap: 0.028, align: 'center' },
         c: [
-          { n: 'icon', p: { name: heroIcon, size: 70 } },
+          { n: 'icon', p: { name: heroIcon, sizeToken: HERO_TOKENS.icon } },
           { n: 'title', p: { text: headline, size: 'lg' } },
           { n: 'badge', p: { text: sub && sub !== headline ? sub.slice(0, 34) : 'Start Now' } },
         ],
@@ -255,7 +256,7 @@ export function slotsToTree(
         n: 'stack',
         p: { gap: 0.024, align: 'center' },
         c: [
-          { n: 'icon', p: { name: heroIcon, size: 54 } },
+          { n: 'icon', p: { name: heroIcon, sizeToken: HERO_TOKENS.icon } },
           ...(slots.h && slots.h !== label ? [{ n: 'badge', p: { text: slots.h.slice(0, 32) } }] : []),
           {
             n: 'number',
@@ -388,7 +389,7 @@ export function slotsToTree(
         n: 'stack',
         p: { gap: 0.024, align: 'center' },
         c: [
-          { n: 'icon', p: { name: heroIcon, size: 52 } },
+          { n: 'icon', p: { name: heroIcon, sizeToken: HERO_TOKENS.icon } },
           { n: 'quote', p: { text: quoteText, ...(by ? { author: by } : {}) } },
         ],
       };
@@ -409,7 +410,7 @@ export function slotsToTree(
             n: 'card',
             p: { accent: true },
             c: [
-              { n: 'icon', p: { name: heroIcon, size: 78 } },
+              { n: 'icon', p: { name: heroIcon, sizeToken: HERO_TOKENS.icon } },
               { n: 'badge', p: { text: (items[0] || 'KEY POINT').slice(0, 22) } },
             ],
           },
@@ -427,7 +428,7 @@ export function slotsToTree(
       const cards = (items.length > 0 ? items : [headline, sub || 'Visual clarity']).map((label) => ({
         n: 'card',
         c: [
-          { n: 'icon', p: { name: pickIcon(label, lang, 'gallery'), size: 44 } },
+          { n: 'icon', p: { name: pickIcon(label, lang, 'gallery'), compact: true } },
           { n: 'text', p: { text: label } },
         ],
       }));
@@ -505,7 +506,7 @@ export function slotsToTree(
         n: 'stack',
         p: { gap: 0.028, align: 'center' },
         c: [
-          { n: 'icon', p: { name: heroIcon, size: 64 } },
+          { n: 'icon', p: { name: heroIcon, sizeToken: HERO_TOKENS.icon } },
           { n: 'title', p: { text: headline, size: 'lg' } },
           ...(sub && sub !== headline ? [{ n: 'text', p: { text: sub } }] : []),
         ],

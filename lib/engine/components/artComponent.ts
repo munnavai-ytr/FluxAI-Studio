@@ -1,4 +1,11 @@
 import { SceneLayer } from '@/lib/sceneSchema';
+import {
+  CANONICAL_S,
+  HERO_TOKENS,
+  STROKE_TOKEN,
+  layerPx,
+  layerStroke,
+} from '../tokens';
 import { ArtElement, Box, ComponentCompileContext, ComponentOutput } from '../types';
 import { aspectY, boxCenter, clamp, nextId, normalizeIconName, trackComponent } from './helpers';
 
@@ -71,16 +78,17 @@ export function compileArtComponent(
 
   if (rawElements && rawElements.length > 0) {
     const shortSide = Math.min(ctx.width, ctx.height);
-    const scaleFactor = shortSide / 1080;
-    const targetPx = Math.min(box.w * ctx.width, box.h * ctx.height) * 0.88;
-    const size = Math.max(80, targetPx / scaleFactor);
+    const scaleFactor = shortSide / CANONICAL_S;
+    const minArtPx = shortSide * HERO_TOKENS.artMinWidthFrac;
+    const targetPx = Math.max(minArtPx, Math.min(box.w * ctx.width, box.h * ctx.height) * 0.9);
+    const size = Math.max(layerPx(HERO_TOKENS.artMinWidthFrac), Math.round(targetPx / scaleFactor));
     const layers: SceneLayer[] = [];
 
     rawElements.slice(0, 24).forEach((el, idx) => {
       const d = artElementToPathD(el);
       if (!d) return;
       const order = Number.isFinite(el.order) ? clamp(Number(el.order), 0, 10) : idx;
-      const delay = clamp(start + order * 0.08, 0, Math.max(0.2, ctx.duration - 0.6));
+      const delay = clamp(start + order * 0.08, 0, Math.max(0.15, ctx.duration - 0.8));
       const preset =
         el.anim === 'float'
           ? 'float'
@@ -98,7 +106,7 @@ export function compileArtComponent(
         size,
         fill: el.fill,
         stroke: el.stroke || (!el.fill ? ctx.look.accent : undefined),
-        strokeWidth: el.strokeWidth ?? (el.fill ? 0 : 3.5),
+        strokeWidth: el.strokeWidth ?? (el.fill ? 0 : layerStroke(STROKE_TOKEN)),
         opacity: el.opacity !== undefined ? clamp(el.opacity, 0.1, 1) : 1,
         lineCap: 'round',
         x: cx,
@@ -115,9 +123,9 @@ export function compileArtComponent(
     }
   }
 
-  // Graceful fallback to built-in icon + accent shapes
+  // Graceful fallback to dominant hero icon + accent medallion ring
   const iconName = normalizeIconName(brief || p.icon || 'sparkles');
-  const ringW = clamp(Math.min(box.w, box.h) * 0.72, 0.16, 0.42);
+  const ringW = clamp(Math.max(HERO_TOKENS.artMinWidthFrac * 0.85, Math.min(box.w, box.h) * 0.78), 0.34, 0.54);
   return {
     layers: [
       {
@@ -130,7 +138,7 @@ export function compileArtComponent(
         h: aspectY(ringW, ctx.width, ctx.height),
         fill: ctx.look.surfaceAlt,
         stroke: ctx.look.accent,
-        strokeWidth: 2.5,
+        strokeWidth: layerStroke(STROKE_TOKEN),
         anchor: 'center',
         start,
         end: ctx.duration,
@@ -140,7 +148,7 @@ export function compileArtComponent(
         id: nextId(ctx, 'art_fb_ico'),
         type: 'icon',
         name: iconName,
-        size: 64,
+        size: layerPx(HERO_TOKENS.icon),
         color: ctx.look.accent,
         x: cx,
         y: cy,

@@ -1,6 +1,7 @@
 import { SceneLayer } from '@/lib/sceneSchema';
 import { AspectRatio } from '@/lib/types';
 import { EngineLook, LookId } from './looks';
+import { TYPE_SCALE } from './tokens';
 
 export const SCENE_KINDS = [
   'hook',
@@ -102,6 +103,8 @@ export interface ComponentCompileContext {
   aspect: AspectRatio;
   width: number;
   height: number;
+  S: number;
+  typeScale: typeof TYPE_SCALE;
   language: string;
   duration: number;
   delay: number;
@@ -111,6 +114,7 @@ export interface ComponentCompileContext {
   nodeBoxes: Map<string, Box>;
   usedComponents: Record<string, number>;
   layerCounter: { count: number };
+  shotIndex?: number;
   screenState?: {
     activeTab?: number;
     typingTargets: Map<string, { t: number; text: string }>;

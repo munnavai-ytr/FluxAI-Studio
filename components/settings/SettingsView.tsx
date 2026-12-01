@@ -7,7 +7,7 @@ import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
-  Bug,
+  BarChart3,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -27,6 +27,7 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Terminal,
   Trash2,
   UserPlus,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { ThemePreference, VideoFps, VideoResolution } from '@/lib/types';
 import type { DiagnosticExportResult } from '@/services/mp4Exporter';
 import type { EngineSelfTestReport } from '@/lib/engine/selfTest';
+import type { CraftBenchmarkReport } from '@/lib/engine/benchmark';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 
 function formatBytes(bytes: number): string {
@@ -108,6 +110,8 @@ export function SettingsView() {
   const [diagResult, setDiagResult] = useState<DiagnosticExportResult | null>(null);
   const [runningSelfTest, setRunningSelfTest] = useState(false);
   const [selfTestResult, setSelfTestResult] = useState<EngineSelfTestReport | null>(null);
+  const [runningBenchmark, setRunningBenchmark] = useState(false);
+  const [benchmarkReport, setBenchmarkReport] = useState<CraftBenchmarkReport | null>(null);
   const [openingSample, setOpeningSample] = useState(false);
 
   // UI-only collapsible states (collapsed by default)
@@ -382,6 +386,30 @@ export function SettingsView() {
       });
     } finally {
       setRunningSelfTest(false);
+    }
+  };
+
+  const handleRunVisualMetrics = async () => {
+    setRunningBenchmark(true);
+    try {
+      const { evaluateCraftBenchmark } = await import('@/lib/engine/benchmark');
+      const report = await evaluateCraftBenchmark();
+      setBenchmarkReport(report);
+      addToast({
+        type: report.allPassed ? 'success' : 'error',
+        title: report.allPassed
+          ? 'Visual metrics passed (4/4 aspects)'
+          : 'Visual metrics detected issues',
+        message: `Evaluated 4 aspects in ${report.timeMs}ms`,
+      });
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Visual metrics error',
+        message: err instanceof Error ? err.message : 'Unexpected failure',
+      });
+    } finally {
+      setRunningBenchmark(false);
     }
   };
 
@@ -1130,7 +1158,7 @@ export function SettingsView() {
         )}
       </section>
 
-      {/* 7. DEBUG CARD (collapsed by default) */}
+      {/* 7. DEVELOPER CARD (collapsed by default) */}
       <section className="rounded-2xl bg-white dark:bg-[#13141a] border border-zinc-200 dark:border-white/[0.08] overflow-hidden shadow-sm">
         <button
           type="button"
@@ -1140,14 +1168,14 @@ export function SettingsView() {
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-zinc-100 dark:bg-white/[0.06] flex items-center justify-center shrink-0">
-              <Bug className="w-5 h-5 text-[#60A5FA]" />
+              <Terminal className="w-5 h-5 text-[#60A5FA]" />
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-display font-semibold text-zinc-900 dark:text-zinc-50">
-                Debug &amp; Sync Diagnostics
+                Developer
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                Session status, user ID, and Supabase write test
+                Diagnostics, generation report, self-test, and visual metrics
               </p>
             </div>
           </div>
@@ -1461,6 +1489,19 @@ export function SettingsView() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => void handleRunVisualMetrics()}
+                  disabled={runningBenchmark}
+                  className="min-h-[44px] px-4 rounded-xl bg-zinc-900 dark:bg-white/[0.08] border border-zinc-900 dark:border-white/[0.12] text-white dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-2 hover:opacity-90 disabled:opacity-60 transition-all duration-150"
+                >
+                  {runningBenchmark ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <BarChart3 className="w-4 h-4" />
+                  )}
+                  <span>{runningBenchmark ? 'Measuring metrics...' : 'Visual metrics'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => void handleOpenSampleVideo()}
                   disabled={openingSample}
                   className="min-h-[44px] px-4 rounded-xl bg-zinc-100 dark:bg-white/[0.06] border border-zinc-200 dark:border-white/[0.1] text-zinc-800 dark:text-zinc-100 text-xs font-semibold inline-flex items-center gap-2 hover:opacity-90 disabled:opacity-60 transition-all duration-150"
@@ -1505,6 +1546,97 @@ export function SettingsView() {
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {benchmarkReport && (
+                <div className="rounded-xl border border-zinc-200 dark:border-white/[0.08] bg-zinc-50 dark:bg-[#1a1b23] p-3.5 space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="font-sans font-semibold text-zinc-900 dark:text-zinc-100">
+                      Craft Visual Benchmark ({benchmarkReport.allPassed ? 'PASS' : 'NEEDS FIX'} · {benchmarkReport.timeMs}ms)
+                    </p>
+                    <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                      {benchmarkReport.after.distinctKinds} kinds
+                    </span>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left font-mono text-[11px] border-collapse">
+                      <thead>
+                        <tr className="border-b border-zinc-200 dark:border-white/[0.08] text-zinc-500 dark:text-zinc-400">
+                          <th className="py-1.5 pr-3">Metric</th>
+                          <th className="py-1.5 pr-3">Before</th>
+                          <th className="py-1.5">After (4 aspects)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-200/70 dark:divide-white/[0.06] text-zinc-800 dark:text-zinc-200">
+                        <tr>
+                          <td className="py-1.5 pr-3">Headline / S</td>
+                          <td className="py-1.5 pr-3 text-zinc-500">{(benchmarkReport.before.headlineRatio * 100).toFixed(1)}%</td>
+                          <td className="py-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                            min {(benchmarkReport.after.minHeadlineRatio * 100).toFixed(1)}%
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 pr-3">Body / S</td>
+                          <td className="py-1.5 pr-3 text-zinc-500">{(benchmarkReport.before.bodyRatio * 100).toFixed(1)}%</td>
+                          <td className="py-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                            min {(benchmarkReport.after.minBodyRatio * 100).toFixed(1)}%
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 pr-3">Hero Icon / S</td>
+                          <td className="py-1.5 pr-3 text-zinc-500">{(benchmarkReport.before.heroIconRatio * 100).toFixed(1)}%</td>
+                          <td className="py-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                            min {(benchmarkReport.after.minHeroIconRatio * 100).toFixed(1)}%
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 pr-3">Ink Coverage</td>
+                          <td className="py-1.5 pr-3 text-zinc-500">{(benchmarkReport.before.inkCoverage * 100).toFixed(0)}%</td>
+                          <td className="py-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                            avg {(benchmarkReport.after.avgInkCoverage * 100).toFixed(0)}% ({(benchmarkReport.after.minInkCoverage * 100).toFixed(0)}–{(benchmarkReport.after.maxInkCoverage * 100).toFixed(0)}%)
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 pr-3">Text-Only Shots</td>
+                          <td className="py-1.5 pr-3 text-zinc-500">{benchmarkReport.before.textOnlyPct}%</td>
+                          <td className="py-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                            {benchmarkReport.after.textOnlyPct}%
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 pr-3">Motion Types / Shot</td>
+                          <td className="py-1.5 pr-3 text-zinc-500">{benchmarkReport.before.avgMotionTypes.toFixed(1)}</td>
+                          <td className="py-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                            avg {benchmarkReport.after.avgMotionTypes.toFixed(1)} (min {benchmarkReport.after.minMotionTypes})
+                          </td>
+                        </tr>
+                        <tr>
+                          <td className="py-1.5 pr-3">Slow Start (&gt;0.3s)</td>
+                          <td className="py-1.5 pr-3 text-zinc-500">{benchmarkReport.before.slowStartPct}%</td>
+                          <td className="py-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                            {benchmarkReport.after.slowStartPct}%
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="space-y-1 pt-2 border-t border-zinc-200 dark:border-white/[0.08] font-mono text-[11px]">
+                    {benchmarkReport.aspects.map((a) => (
+                      <div key={a.aspect}>
+                        <p className={a.failedCount === 0 && a.consecutiveTransitionRepeats === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500 dark:text-rose-400'}>
+                          {a.aspect}: {a.passedCount}/{a.sceneCount} passed · avgInk={(a.avgInkCoverage * 100).toFixed(0)}% · minMotion={a.minMotionTypes} · repeats={a.consecutiveTransitionRepeats} · fixes={a.qualityFixes}
+                        </p>
+                        {a.failures.length > 0 && (
+                          <p className="text-rose-500 dark:text-rose-400 break-all">
+                            {a.failures.join(' | ')}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

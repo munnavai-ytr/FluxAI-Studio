@@ -7,6 +7,17 @@ import { compileShotFx } from './fxCompiler';
 import { EngineLook } from './looks';
 import { SCENE_KIND_SPECS, normalizeSceneKind } from './sceneKinds';
 import {
+  CORNER_RADIUS_SM_TOKEN,
+  CORNER_RADIUS_TOKEN,
+  HERO_TOKENS,
+  STROKE_THIN_TOKEN,
+  STROKE_TOKEN,
+  TYPE_SCALE,
+  getShortSide,
+  layerPx,
+  layerStroke,
+} from './tokens';
+import {
   ArtElement,
   BlueprintShot,
   Box,
@@ -15,13 +26,55 @@ import {
   SceneTreeNode,
 } from './types';
 
-export const SAFE_MARGIN = 0.092;
+export const SAFE_MARGIN = 0.075;
 export const SAFE_BOX: Box = {
-  x: SAFE_MARGIN,
-  y: SAFE_MARGIN,
-  w: 1 - SAFE_MARGIN * 2,
-  h: 1 - SAFE_MARGIN * 2,
+  x: 0.082,
+  y: 0.11,
+  w: 0.836,
+  h: 0.78,
 };
+
+export function heroBox(
+  aspect: AspectRatio,
+  mode: 'portrait-top' | 'landscape-split' | 'full',
+  shotIndex = 0
+): { hero: Box; content: Box } {
+  if (mode === 'full') {
+    return { hero: { ...SAFE_BOX }, content: { ...SAFE_BOX } };
+  }
+  const isPortraitLike = aspect === '9:16' || aspect === '4:5' || mode === 'portrait-top';
+  if (isPortraitLike && mode !== 'landscape-split') {
+    const heroH = SAFE_BOX.h * 0.45;
+    const gap = SAFE_BOX.h * 0.04;
+    return {
+      hero: { x: SAFE_BOX.x, y: SAFE_BOX.y, w: SAFE_BOX.w, h: heroH },
+      content: {
+        x: SAFE_BOX.x,
+        y: SAFE_BOX.y + heroH + gap,
+        w: SAFE_BOX.w,
+        h: SAFE_BOX.h - heroH - gap,
+      },
+    };
+  }
+  const heroOnLeft = shotIndex % 2 === 0;
+  const heroW = SAFE_BOX.w * 0.42;
+  const gap = 0.03;
+  const contentW = SAFE_BOX.w - heroW - gap;
+  return {
+    hero: {
+      x: heroOnLeft ? SAFE_BOX.x : SAFE_BOX.x + contentW + gap,
+      y: SAFE_BOX.y,
+      w: heroW,
+      h: SAFE_BOX.h,
+    },
+    content: {
+      x: heroOnLeft ? SAFE_BOX.x + heroW + gap : SAFE_BOX.x,
+      y: SAFE_BOX.y,
+      w: contentW,
+      h: SAFE_BOX.h,
+    },
+  };
+}
 
 function asProps(p: unknown): Record<string, unknown> {
   return p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : {};
@@ -65,16 +118,17 @@ function estimateNodeWeight(node: SceneTreeNode, isPortrait: boolean): number {
     case 'number':
       return 0.34;
     case 'icon':
+      return 0.36;
     case 'blob':
     case 'shape':
     case 'highlight':
-      return 0.22;
+      return 0.24;
     case 'pill-list':
-      return 0.28;
+      return 0.3;
     case 'donut':
     case 'stat-grid':
     case 'compare':
-      return 0.44;
+      return 0.48;
     case 'checklist':
     case 'steps':
     case 'timeline':
@@ -82,7 +136,7 @@ function estimateNodeWeight(node: SceneTreeNode, isPortrait: boolean): number {
     case 'bar-chart':
     case 'line-chart':
     case 'table':
-      return isPortrait ? 0.56 : 0.52;
+      return isPortrait ? 0.58 : 0.54;
     case 'phone':
     case 'browser':
     case 'window':
@@ -94,7 +148,7 @@ function estimateNodeWeight(node: SceneTreeNode, isPortrait: boolean): number {
     case 'form':
     case 'settings-panel':
     case 'art':
-      return 0.54;
+      return 0.56;
     case 'stack': {
       const kids = Array.isArray(node.c) ? node.c : [];
       if (kids.length === 0) return 0.25;
@@ -206,13 +260,43 @@ export function layoutAndCompileNode(
     if (children.length === 0) {
       return { layers: [], minDuration: 1.5, readingWords: 0 };
     }
-    const gap = clamp(Number(p.gap) || 0.024, 0.01, 0.055);
+    const firstName = (children[0]?.n || '').trim().toLowerCase();
+    if (
+      depth === 0 &&
+      ctx.aspect === '16:9' &&
+      children.length >= 2 &&
+      (firstName === 'icon' || firstName === 'art') &&
+      safeBox.w >= 0.72
+    ) {
+      const splitBoxes = heroBox(ctx.aspect, 'landscape-split', ctx.shotIndex ?? 0);
+      const heroRes = layoutAndCompileNode(children[0], splitBoxes.hero, ctx, depth + 1);
+      const restNode: SceneTreeNode =
+        children.length === 2
+          ? children[1]
+          : { n: 'stack', p: { gap: clamp(Number(p.gap) || 0.03, 0.016, 0.055), align: 'center' }, c: children.slice(1) };
+      const prevDelay = ctx.delay;
+      ctx.delay = prevDelay + 0.09;
+      const bodyRes = layoutAndCompileNode(restNode, splitBoxes.content, ctx, depth + 1);
+      ctx.delay = prevDelay;
+      return {
+        layers: [...heroRes.layers, ...bodyRes.layers],
+        minDuration: Math.max(heroRes.minDuration, bodyRes.minDuration),
+        readingWords: heroRes.readingWords + bodyRes.readingWords,
+      };
+    }
+
+    const gap = clamp(Number(p.gap) || 0.028, 0.012, 0.058);
     const totalGap = gap * Math.max(0, children.length - 1);
     const availH = Math.max(0.12, safeBox.h - totalGap);
     const weights = children.map((ch) => estimateNodeWeight(ch, isPortrait));
     const sumWeights = Math.max(0.1, weights.reduce((a, b) => a + b, 0));
     const isTopLevelCentered = depth === 0 || p.align === 'center';
-    const naturalFill = isTopLevelCentered ? clamp(sumWeights * 0.85, 0.35, 1) : 1;
+    const naturalFill =
+      depth === 0
+        ? clamp(sumWeights * 0.94, 0.78, 1)
+        : isTopLevelCentered
+          ? clamp(sumWeights * 0.88, 0.52, 1)
+          : 1;
     const usedH = availH * naturalFill;
     let cursorY = safeBox.y + (availH - usedH) / 2;
 
@@ -283,9 +367,12 @@ export function layoutAndCompileNode(
     const defaultCols = isPortrait ? Math.min(2, children.length) : Math.min(3, children.length);
     const cols = clamp(Number(p.cols) || defaultCols, 1, 3);
     const rows = Math.ceil(children.length / cols);
-    const gap = clamp(Number(p.gap) || 0.024, 0.012, 0.05);
+    const gap = clamp(Number(p.gap) || 0.028, 0.014, 0.05);
     const cellW = Math.max(0.16, (safeBox.w - gap * (cols - 1)) / cols);
-    const cellH = Math.max(0.12, (safeBox.h - gap * (rows - 1)) / rows);
+    const maxRowH = rows === 1 ? 0.38 : 0.24;
+    const cellH = Math.min(maxRowH, Math.max(0.12, (safeBox.h - gap * (rows - 1)) / rows));
+    const totalGridH = rows * cellH + gap * Math.max(0, rows - 1);
+    const gridTopY = safeBox.y + Math.max(0, (safeBox.h - totalGridH) / 2);
 
     const layers: SceneLayer[] = [];
     let minDuration = 2.2;
@@ -296,7 +383,7 @@ export function layoutAndCompileNode(
       const c = idx % cols;
       const childBox: Box = {
         x: safeBox.x + c * (cellW + gap),
-        y: safeBox.y + r * (cellH + gap),
+        y: gridTopY + r * (cellH + gap),
         w: cellW,
         h: cellH,
       };
@@ -320,12 +407,28 @@ export function layoutAndCompileNode(
 
     const verticalSplit = ctx.aspect === '9:16' || ctx.aspect === '4:5';
     const gap = 0.03;
-    const box1: Box = verticalSplit
-      ? { x: safeBox.x, y: safeBox.y, w: safeBox.w, h: safeBox.h * 0.44 }
-      : { x: safeBox.x, y: safeBox.y, w: safeBox.w * 0.46, h: safeBox.h };
-    const box2: Box = verticalSplit
-      ? { x: safeBox.x, y: safeBox.y + safeBox.h * 0.44 + gap, w: safeBox.w, h: safeBox.h * 0.56 - gap }
-      : { x: safeBox.x + safeBox.w * 0.46 + gap, y: safeBox.y, w: safeBox.w * 0.54 - gap, h: safeBox.h };
+    let box1: Box;
+    let box2: Box;
+    if (verticalSplit) {
+      box1 = { x: safeBox.x, y: safeBox.y, w: safeBox.w, h: safeBox.h * 0.45 };
+      box2 = { x: safeBox.x, y: safeBox.y + safeBox.h * 0.45 + gap, w: safeBox.w, h: safeBox.h * 0.55 - gap };
+    } else {
+      const heroOnLeft = (ctx.shotIndex ?? 0) % 2 === 0;
+      const w1 = safeBox.w * 0.44;
+      const w2 = safeBox.w - w1 - gap;
+      box1 = {
+        x: heroOnLeft ? safeBox.x : safeBox.x + w2 + gap,
+        y: safeBox.y,
+        w: w1,
+        h: safeBox.h,
+      };
+      box2 = {
+        x: heroOnLeft ? safeBox.x + w1 + gap : safeBox.x,
+        y: safeBox.y,
+        w: w2,
+        h: safeBox.h,
+      };
+    }
 
     const r1 = layoutAndCompileNode(first, box1, ctx, depth + 1);
     const prevDelay = ctx.delay;
@@ -342,8 +445,16 @@ export function layoutAndCompileNode(
 
   if (n === 'card' || n === 'frame') {
     trackComponent(ctx, n);
-    const cx = safeBox.x + safeBox.w / 2;
-    const cy = safeBox.y + safeBox.h / 2;
+    const cardW = safeBox.w * 0.94;
+    const cardH = Math.min(safeBox.h * 0.92, Math.max(0.24, 0.28 / Math.max(0.28, cardW)));
+    const cardBox: Box = {
+      x: safeBox.x + (safeBox.w - cardW) / 2,
+      y: safeBox.y + (safeBox.h - cardH) / 2,
+      w: cardW,
+      h: cardH,
+    };
+    const cx = cardBox.x + cardBox.w / 2;
+    const cy = cardBox.y + cardBox.h / 2;
     const bgFill = n === 'frame' ? ctx.look.surfaceAlt : ctx.look.surface;
     const bgLayer: SceneLayer = {
       id: nextId(ctx, n),
@@ -351,25 +462,25 @@ export function layoutAndCompileNode(
       shape: 'roundRect',
       x: cx,
       y: cy,
-      w: safeBox.w,
-      h: safeBox.h,
-      radius: n === 'frame' ? 24 : 20,
+      w: cardBox.w,
+      h: cardBox.h,
+      radius: layerPx(n === 'frame' ? CORNER_RADIUS_TOKEN : CORNER_RADIUS_SM_TOKEN),
       fill: bgFill,
       stroke: p.accent ? ctx.look.accent : ctx.look.line,
-      strokeWidth: p.accent ? 2.5 : 1.5,
+      strokeWidth: layerStroke(p.accent ? STROKE_TOKEN : STROKE_THIN_TOKEN),
       anchor: 'center',
       start: ctx.delay,
       end: ctx.duration,
       animations: [{ preset: 'popIn', start: ctx.delay, duration: 0.38, easing: 'backOut' }],
     };
 
-    const padX = Math.min(0.032, safeBox.w * 0.08);
-    const padY = Math.min(0.032, safeBox.h * 0.1);
+    const padX = Math.min(0.032, cardBox.w * 0.08);
+    const padY = Math.min(0.032, cardBox.h * 0.1);
     const innerBox: Box = {
-      x: safeBox.x + padX,
-      y: safeBox.y + padY,
-      w: Math.max(0.14, safeBox.w - padX * 2),
-      h: Math.max(0.08, safeBox.h - padY * 2),
+      x: cardBox.x + padX,
+      y: cardBox.y + padY,
+      w: Math.max(0.14, cardBox.w - padX * 2),
+      h: Math.max(0.08, cardBox.h - padY * 2),
     };
 
     if (children.length > 0) {
@@ -453,7 +564,7 @@ export function layoutAndCompileNode(
           idPrefix: 'fallback_txt',
           text: fallbackText,
           box: safeBox,
-          fontSize: 34,
+          role: 'title',
           fontWeight: '700',
           color: ctx.look.text,
           align: 'center',
@@ -465,7 +576,7 @@ export function layoutAndCompileNode(
     };
   }
   return (
-    compileLeafComponent('icon', { name: 'sparkles', size: 64 }, safeBox, ctx) ?? {
+    compileLeafComponent('icon', { name: 'sparkles', sizeToken: HERO_TOKENS.icon }, safeBox, ctx) ?? {
       layers: [],
       minDuration: 1.5,
       readingWords: 0,
@@ -492,21 +603,118 @@ export function buildLookBackground(look: EngineLook, index: number): SceneBackg
     drift: true,
     blobs: [
       {
-        x: index % 2 === 0 ? 0.16 : 0.84,
-        y: index % 3 === 0 ? 0.2 : 0.78,
-        r: 0.36,
+        x: index % 2 === 0 ? 0.14 : 0.86,
+        y: index % 3 === 0 ? 0.18 : 0.78,
+        r: 0.48,
         color: look.accent,
-        opacity: 0.11,
+        opacity: 0.18,
       },
       {
-        x: index % 2 === 0 ? 0.82 : 0.18,
-        y: index % 3 === 0 ? 0.82 : 0.24,
-        r: 0.3,
+        x: index % 2 === 0 ? 0.84 : 0.16,
+        y: index % 3 === 0 ? 0.82 : 0.22,
+        r: 0.44,
         color: look.accent2,
-        opacity: 0.08,
+        opacity: 0.14,
+      },
+      {
+        x: 0.5 + (index % 2 === 0 ? 0.12 : -0.12),
+        y: index % 2 === 0 ? 0.88 : 0.14,
+        r: 0.42,
+        color: look.accent,
+        opacity: 0.12,
       },
     ],
   };
+}
+
+export function buildEdgeMotifLayers(
+  look: EngineLook,
+  index: number,
+  duration: number,
+  width: number,
+  height: number
+): SceneLayer[] {
+  const variant = index % 3;
+  const start = 0.02;
+  if (variant === 0) {
+    // Cropped corner ring anchored at outer top-right / bottom-left corner
+    const onRight = index % 2 === 0;
+    const rx = onRight ? 0.94 : 0.06;
+    const ry = onRight ? 0.11 : 0.89;
+    const ratio = width / Math.max(1, height);
+    const ringW = ratio > 1 ? 0.22 : 0.28;
+    return [
+      {
+        id: `bg_motif_ring_${index + 1}`,
+        type: 'shape',
+        shape: 'circle',
+        x: rx,
+        y: ry,
+        w: ringW,
+        h: ringW * ratio,
+        stroke: look.accent,
+        strokeWidth: layerStroke(STROKE_THIN_TOKEN * 1.4),
+        opacity: 0.2,
+        anchor: 'center',
+        start,
+        end: duration,
+        animations: [{ preset: 'float', start, duration: 2.8, easing: 'easeInOut' }],
+      },
+    ];
+  }
+  if (variant === 1) {
+    // Edge accent bar along outer left/right edge
+    const onLeft = index % 2 === 1;
+    return [
+      {
+        id: `bg_motif_bar_${index + 1}`,
+        type: 'shape',
+        shape: 'roundRect',
+        x: onLeft ? 0.024 : 0.976,
+        y: 0.5,
+        w: 0.014,
+        h: 0.46,
+        radius: layerPx(CORNER_RADIUS_SM_TOKEN),
+        fill: look.accent,
+        opacity: 0.28,
+        anchor: 'center',
+        start,
+        end: duration,
+        animations: [{ preset: 'slideUp', start, duration: 0.45, easing: 'easeOut' }],
+      },
+    ];
+  }
+  // Corner L-bracket near bottom-right corner
+  return [
+    {
+      id: `bg_motif_brk_h_${index + 1}`,
+      type: 'line',
+      x: 0.85,
+      y: 0.94,
+      x2: 0.955,
+      y2: 0.94,
+      stroke: look.accent2,
+      strokeWidth: layerStroke(STROKE_TOKEN),
+      opacity: 0.28,
+      start,
+      end: duration,
+      animations: [{ preset: 'drawOn', start, duration: 0.5, easing: 'easeOut' }],
+    },
+    {
+      id: `bg_motif_brk_v_${index + 1}`,
+      type: 'line',
+      x: 0.955,
+      y: 0.87,
+      x2: 0.955,
+      y2: 0.94,
+      stroke: look.accent2,
+      strokeWidth: layerStroke(STROKE_TOKEN),
+      opacity: 0.28,
+      start,
+      end: duration,
+      animations: [{ preset: 'drawOn', start, duration: 0.5, easing: 'easeOut' }],
+    },
+  ];
 }
 
 export function compileShotToScene(
@@ -533,15 +741,18 @@ export function compileShotToScene(
     aspect: options.aspect,
     width: options.width,
     height: options.height,
+    S: getShortSide(options.width, options.height),
+    typeScale: TYPE_SCALE,
     language: options.language,
     duration: initialDur,
-    delay: 0.08,
+    delay: 0.04,
     fontScale: options.fontScale ?? 1,
     shortenLevel: options.shortenLevel ?? 0,
     artMap: options.artMap,
     nodeBoxes: new Map<string, Box>(),
     usedComponents: options.usedComponents ?? {},
     layerCounter: { count: 0 },
+    shotIndex: index,
   };
 
   // Pre-collect fx typing/click targets so UI components can animate them
@@ -565,7 +776,8 @@ export function compileShotToScene(
 
   const compiled = layoutAndCompileNode(rootTree, SAFE_BOX, ctx, 0);
   const fxCompiled = compileShotFx(shot.fx, ctx);
-  const allLayers = [...compiled.layers, ...fxCompiled.extraLayers];
+  const motifLayers = buildEdgeMotifLayers(options.look, index, initialDur, options.width, options.height);
+  const allLayers = [...motifLayers, ...compiled.layers, ...fxCompiled.extraLayers];
 
   const layers: SceneLayer[] =
     allLayers.length > 0
@@ -575,7 +787,7 @@ export function compileShotToScene(
             idPrefix: 'fallback',
             text: shot.say || 'Key Point',
             box: SAFE_BOX,
-            fontSize: 42,
+            role: 'headline',
             fontWeight: '700',
             color: options.look.text,
             align: 'center',

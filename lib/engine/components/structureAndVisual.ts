@@ -1,4 +1,14 @@
 import { SceneLayer } from '@/lib/sceneSchema';
+import {
+  CORNER_RADIUS_PILL_TOKEN,
+  CORNER_RADIUS_SM_TOKEN,
+  CORNER_RADIUS_TOKEN,
+  HERO_TOKENS,
+  STROKE_THIN_TOKEN,
+  STROKE_TOKEN,
+  layerPx,
+  layerStroke,
+} from '../tokens';
 import { Box, ComponentCompileContext, ComponentOutput } from '../types';
 import {
   aspectY,
@@ -35,10 +45,10 @@ export function compileStructureOrVisualComponent(
 
       items.forEach((text, idx) => {
         words += estimateWords(text);
-        const delay = start + idx * 0.25;
+        const delay = start + idx * 0.12;
         const ry = box.y + idx * rowH;
-        const iconSizeNorm = 0.055;
-        const iconH = Math.min(rowH * 0.72, aspectY(iconSizeNorm, ctx.width, ctx.height));
+        const iconSizeNorm = 0.058;
+        const iconH = Math.min(rowH * 0.74, aspectY(iconSizeNorm, ctx.width, ctx.height));
 
         layers.push({
           id: nextId(ctx, 'chk_bg'),
@@ -47,53 +57,53 @@ export function compileStructureOrVisualComponent(
           x: cx,
           y: ry + rowH / 2,
           w: box.w,
-          h: rowH * 0.82,
-          radius: 14,
+          h: Math.min(rowH * 0.76, 0.105),
+          radius: layerPx(CORNER_RADIUS_SM_TOKEN),
           fill: ctx.look.surface,
           stroke: ctx.look.line,
-          strokeWidth: 1.5,
+          strokeWidth: layerStroke(STROKE_THIN_TOKEN),
           anchor: 'center',
           start: delay,
           end: ctx.duration,
-          animations: [{ preset: 'slideUp', start: delay, duration: 0.35, easing: 'easeOut' }],
+          animations: [{ preset: 'slideRight', start: delay, duration: 0.35, easing: 'easeOut' }],
         });
         layers.push({
           id: nextId(ctx, 'chk_dot'),
           type: 'shape',
           shape: 'circle',
-          x: box.x + 0.045,
+          x: box.x + 0.048,
           y: ry + rowH / 2,
-          w: iconSizeNorm * 0.85,
-          h: iconH * 0.85,
+          w: iconSizeNorm * 0.86,
+          h: iconH * 0.86,
           fill: ctx.look.accent,
           anchor: 'center',
-          start: delay + 0.12,
+          start: delay + 0.08,
           end: ctx.duration,
-          animations: [{ preset: 'popIn', start: delay + 0.12, duration: 0.3, easing: 'backOut' }],
+          animations: [{ preset: 'popIn', start: delay + 0.08, duration: 0.3, easing: 'backOut' }],
         });
         layers.push({
           id: nextId(ctx, 'chk_ico'),
           type: 'icon',
           name: 'check',
-          size: 28,
+          size: layerPx(HERO_TOKENS.uiIcon),
           color: ensureReadableColor('#0B0B10', ctx.look.accent, 4.5, '#111827'),
-          x: box.x + 0.045,
+          x: box.x + 0.048,
           y: ry + rowH / 2,
           anchor: 'center',
-          start: delay + 0.15,
+          start: delay + 0.1,
           end: ctx.duration,
-          animations: [{ preset: 'popIn', start: delay + 0.15, duration: 0.28, easing: 'backOut' }],
+          animations: [{ preset: 'popIn', start: delay + 0.1, duration: 0.28, easing: 'backOut' }],
         });
         layers.push(
           makeTextLayer(ctx, {
             idPrefix: 'chk_txt',
             text,
-            box: { x: box.x + 0.095, y: ry, w: Math.max(0.2, box.w - 0.115), h: rowH },
-            fontSize: 28,
+            box: { x: box.x + 0.098, y: ry, w: Math.max(0.2, box.w - 0.118), h: rowH },
+            role: 'body',
             fontWeight: '600',
             color: ctx.look.text,
             align: 'left',
-            start: delay + 0.1,
+            start: delay + 0.08,
             preset: 'slideRight',
             bgForContrast: ctx.look.surface,
           })
@@ -121,9 +131,9 @@ export function compileStructureOrVisualComponent(
 
       items.forEach((step, idx) => {
         words += estimateWords(step.title) + estimateWords(step.desc);
-        const delay = start + idx * 0.22;
+        const delay = start + idx * 0.12;
         const ry = box.y + idx * rowH;
-        const badgeW = 0.075;
+        const badgeW = 0.078;
         const badgeH = Math.min(rowH * 0.72, aspectY(badgeW, ctx.width, ctx.height));
 
         layers.push({
@@ -133,15 +143,15 @@ export function compileStructureOrVisualComponent(
           x: cx,
           y: ry + rowH / 2,
           w: box.w,
-          h: rowH * 0.84,
-          radius: 16,
+          h: Math.min(rowH * 0.78, 0.135),
+          radius: layerPx(CORNER_RADIUS_SM_TOKEN),
           fill: ctx.look.surface,
           stroke: idx === 0 ? ctx.look.accent : ctx.look.line,
-          strokeWidth: 1.5,
+          strokeWidth: layerStroke(STROKE_THIN_TOKEN),
           anchor: 'center',
           start: delay,
           end: ctx.duration,
-          animations: [{ preset: 'slideUp', start: delay, duration: 0.4, easing: 'easeOut' }],
+          animations: [{ preset: 'slideRight', start: delay, duration: 0.38, easing: 'easeOut' }],
         });
         layers.push({
           id: nextId(ctx, 'step_num_bg'),
@@ -151,24 +161,24 @@ export function compileStructureOrVisualComponent(
           y: ry + rowH / 2,
           w: badgeW,
           h: badgeH,
-          radius: 12,
+          radius: layerPx(CORNER_RADIUS_SM_TOKEN * 0.7),
           fill: ctx.look.accent,
           anchor: 'center',
-          start: delay + 0.06,
+          start: delay + 0.05,
           end: ctx.duration,
-          animations: [{ preset: 'popIn', start: delay + 0.06, duration: 0.3, easing: 'backOut' }],
+          animations: [{ preset: 'popIn', start: delay + 0.05, duration: 0.3, easing: 'backOut' }],
         });
         layers.push(
           makeTextLayer(ctx, {
             idPrefix: 'step_num',
             text: `${idx + 1}`,
             box: { x: box.x + 0.058 - badgeW / 2, y: ry, w: badgeW, h: rowH },
-            fontSize: 28,
+            role: 'caption',
             fontWeight: '800',
             color: ensureReadableColor('#0B0B10', ctx.look.accent, 4.5, '#111827'),
             align: 'center',
-            start: delay + 0.08,
-            preset: 'fadeIn',
+            start: delay + 0.07,
+            preset: 'popIn',
             bgForContrast: ctx.look.accent,
           })
         );
@@ -177,13 +187,13 @@ export function compileStructureOrVisualComponent(
           makeTextLayer(ctx, {
             idPrefix: 'step_txt',
             text: txt,
-            box: { x: box.x + 0.115, y: ry, w: Math.max(0.2, box.w - 0.135), h: rowH },
-            fontSize: 28,
+            box: { x: box.x + 0.118, y: ry, w: Math.max(0.2, box.w - 0.138), h: rowH },
+            role: 'body',
             fontWeight: '600',
             color: ctx.look.text,
             align: 'left',
-            start: delay + 0.12,
-            preset: 'fadeIn',
+            start: delay + 0.1,
+            preset: 'slideRight',
             bgForContrast: ctx.look.surface,
           })
         );
@@ -201,11 +211,11 @@ export function compileStructureOrVisualComponent(
       const rightBody = String(right.text || right.body || p.bText || 'Guided workflow');
 
       const boxA: Box = isPortrait
-        ? { x: box.x, y: box.y, w: box.w, h: box.h * 0.44 }
-        : { x: box.x, y: box.y, w: box.w * 0.46, h: box.h };
+        ? { x: box.x + 0.02, y: box.y, w: box.w - 0.04, h: Math.min(box.h * 0.42, 0.22) }
+        : { x: box.x, y: box.y + Math.max(0, (box.h - Math.min(box.h, 0.48)) / 2), w: box.w * 0.44, h: Math.min(box.h, 0.48) };
       const boxB: Box = isPortrait
-        ? { x: box.x, y: box.y + box.h * 0.56, w: box.w, h: box.h * 0.44 }
-        : { x: box.x + box.w * 0.54, y: box.y, w: box.w * 0.46, h: box.h };
+        ? { x: box.x + 0.02, y: box.y + Math.min(box.h * 0.42, 0.22) + 0.04, w: box.w - 0.04, h: Math.min(box.h * 0.42, 0.22) }
+        : { x: box.x + box.w * 0.56, y: box.y + Math.max(0, (box.h - Math.min(box.h, 0.48)) / 2), w: box.w * 0.44, h: Math.min(box.h, 0.48) };
 
       const layers: SceneLayer[] = [
         {
@@ -216,10 +226,10 @@ export function compileStructureOrVisualComponent(
           y: boxA.y + boxA.h / 2,
           w: boxA.w,
           h: boxA.h,
-          radius: 20,
+          radius: layerPx(CORNER_RADIUS_TOKEN),
           fill: ctx.look.surface,
           stroke: ctx.look.line,
-          strokeWidth: 2,
+          strokeWidth: layerStroke(STROKE_THIN_TOKEN),
           anchor: 'center',
           start,
           end: ctx.duration,
@@ -229,22 +239,24 @@ export function compileStructureOrVisualComponent(
           idPrefix: 'cmp_at',
           text: leftTitle,
           box: { x: boxA.x + 0.03, y: boxA.y + 0.02, w: boxA.w - 0.06, h: boxA.h * 0.34 },
-          fontSize: 30,
+          role: 'title',
           fontWeight: '800',
           color: ctx.look.muted,
           align: 'center',
-          start: start + 0.1,
+          start: start + 0.08,
+          preset: 'wordByWord',
           bgForContrast: ctx.look.surface,
         }),
         makeTextLayer(ctx, {
           idPrefix: 'cmp_ab',
           text: leftBody,
           box: { x: boxA.x + 0.03, y: boxA.y + boxA.h * 0.36, w: boxA.w - 0.06, h: boxA.h * 0.58 },
-          fontSize: 27,
+          role: 'body',
           fontWeight: '600',
           color: ctx.look.text,
           align: 'center',
-          start: start + 0.16,
+          start: start + 0.14,
+          preset: 'slideUp',
           bgForContrast: ctx.look.surface,
         }),
         {
@@ -255,35 +267,37 @@ export function compileStructureOrVisualComponent(
           y: boxB.y + boxB.h / 2,
           w: boxB.w,
           h: boxB.h,
-          radius: 20,
+          radius: layerPx(CORNER_RADIUS_TOKEN),
           fill: ctx.look.surfaceAlt,
           stroke: ctx.look.accent,
-          strokeWidth: 2.5,
+          strokeWidth: layerStroke(STROKE_TOKEN * 0.7),
           anchor: 'center',
-          start: start + 0.18,
+          start: start + 0.16,
           end: ctx.duration,
-          animations: [{ preset: 'slideRight', start: start + 0.18, duration: 0.45, easing: 'easeOut' }],
+          animations: [{ preset: 'slideRight', start: start + 0.16, duration: 0.45, easing: 'easeOut' }],
         },
         makeTextLayer(ctx, {
           idPrefix: 'cmp_bt',
           text: rightTitle,
           box: { x: boxB.x + 0.03, y: boxB.y + 0.02, w: boxB.w - 0.06, h: boxB.h * 0.34 },
-          fontSize: 30,
+          role: 'title',
           fontWeight: '800',
           color: ctx.look.accent,
           align: 'center',
-          start: start + 0.26,
+          start: start + 0.22,
+          preset: 'wordByWord',
           bgForContrast: ctx.look.surfaceAlt,
         }),
         makeTextLayer(ctx, {
           idPrefix: 'cmp_bb',
           text: rightBody,
           box: { x: boxB.x + 0.03, y: boxB.y + boxB.h * 0.36, w: boxB.w - 0.06, h: boxB.h * 0.58 },
-          fontSize: 27,
+          role: 'body',
           fontWeight: '600',
           color: ctx.look.text,
           align: 'center',
-          start: start + 0.32,
+          start: start + 0.28,
+          preset: 'slideUp',
           bgForContrast: ctx.look.surfaceAlt,
         }),
         {
@@ -292,24 +306,24 @@ export function compileStructureOrVisualComponent(
           shape: 'circle',
           x: cx,
           y: cy,
-          w: 0.09,
-          h: aspectY(0.09, ctx.width, ctx.height),
+          w: 0.1,
+          h: aspectY(0.1, ctx.width, ctx.height),
           fill: ctx.look.accent,
           anchor: 'center',
-          start: start + 0.25,
+          start: start + 0.22,
           end: ctx.duration,
-          animations: [{ preset: 'popIn', start: start + 0.25, duration: 0.35, easing: 'backOut' }],
+          animations: [{ preset: 'popIn', start: start + 0.22, duration: 0.35, easing: 'backOut' }],
         },
         makeTextLayer(ctx, {
           idPrefix: 'cmp_vs',
           text: 'VS',
-          box: { x: cx - 0.04, y: cy - 0.03, w: 0.08, h: 0.06 },
-          fontSize: 24,
+          box: { x: cx - 0.045, y: cy - 0.035, w: 0.09, h: 0.07 },
+          role: 'caption',
           fontWeight: '800',
           color: ensureReadableColor('#0B0B10', ctx.look.accent, 4.5, '#111827'),
           align: 'center',
-          start: start + 0.28,
-          preset: 'fadeIn',
+          start: start + 0.25,
+          preset: 'popIn',
           bgForContrast: ctx.look.accent,
         }),
       ];
@@ -350,27 +364,27 @@ export function compileStructureOrVisualComponent(
           x2: lineX,
           y2: box.y + box.h - 0.05,
           stroke: ctx.look.accent,
-          strokeWidth: 4,
+          strokeWidth: layerStroke(STROKE_TOKEN),
           start,
           end: ctx.duration,
-          animations: [{ preset: 'drawOn', start, duration: 0.9, easing: 'easeOut' }],
+          animations: [{ preset: 'drawOn', start, duration: 0.85, easing: 'easeOut' }],
         });
         const rowH = box.h / items.length;
         items.forEach((it, idx) => {
           words += estimateWords(it.label) + estimateWords(it.title);
           const py = box.y + idx * rowH + rowH / 2;
-          const delay = start + 0.15 + idx * 0.2;
+          const delay = start + 0.12 + idx * 0.14;
           layers.push({
             id: nextId(ctx, 'tl_dot'),
             type: 'shape',
             shape: 'circle',
             x: lineX,
             y: py,
-            w: 0.045,
-            h: aspectY(0.045, ctx.width, ctx.height),
+            w: 0.048,
+            h: aspectY(0.048, ctx.width, ctx.height),
             fill: ctx.look.accent,
             stroke: ctx.look.bg[0],
-            strokeWidth: 3,
+            strokeWidth: layerStroke(STROKE_THIN_TOKEN),
             anchor: 'center',
             start: delay,
             end: ctx.duration,
@@ -380,8 +394,8 @@ export function compileStructureOrVisualComponent(
             makeTextLayer(ctx, {
               idPrefix: 'tl_lbl',
               text: `${it.label}: ${it.title}`.trim(),
-              box: { x: lineX + 0.05, y: box.y + idx * rowH, w: Math.max(0.2, box.x + box.w - lineX - 0.06), h: rowH },
-              fontSize: 28,
+              box: { x: lineX + 0.055, y: box.y + idx * rowH, w: Math.max(0.2, box.x + box.w - lineX - 0.065), h: rowH },
+              role: 'body',
               fontWeight: '700',
               color: ctx.look.text,
               align: 'left',
@@ -400,27 +414,27 @@ export function compileStructureOrVisualComponent(
           x2: box.x + box.w - 0.04,
           y2: lineY,
           stroke: ctx.look.accent,
-          strokeWidth: 4,
+          strokeWidth: layerStroke(STROKE_TOKEN),
           start,
           end: ctx.duration,
-          animations: [{ preset: 'drawOn', start, duration: 0.9, easing: 'easeOut' }],
+          animations: [{ preset: 'drawOn', start, duration: 0.85, easing: 'easeOut' }],
         });
         const colW = box.w / items.length;
         items.forEach((it, idx) => {
           words += estimateWords(it.label) + estimateWords(it.title);
           const px = box.x + idx * colW + colW / 2;
-          const delay = start + 0.15 + idx * 0.2;
+          const delay = start + 0.12 + idx * 0.14;
           layers.push({
             id: nextId(ctx, 'tl_dot'),
             type: 'shape',
             shape: 'circle',
             x: px,
             y: lineY,
-            w: 0.032,
-            h: aspectY(0.032, ctx.width, ctx.height),
+            w: 0.036,
+            h: aspectY(0.036, ctx.width, ctx.height),
             fill: ctx.look.accent,
             stroke: ctx.look.bg[0],
-            strokeWidth: 3,
+            strokeWidth: layerStroke(STROKE_THIN_TOKEN),
             anchor: 'center',
             start: delay,
             end: ctx.duration,
@@ -431,11 +445,12 @@ export function compileStructureOrVisualComponent(
               idPrefix: 'tl_top',
               text: it.label,
               box: { x: box.x + idx * colW + 0.01, y: box.y, w: colW - 0.02, h: box.h * 0.38 },
-              fontSize: 26,
+              role: 'body',
               fontWeight: '800',
               color: ctx.look.accent,
               align: 'center',
               start: delay,
+              preset: 'slideUp',
             })
           );
           if (it.title) {
@@ -444,11 +459,12 @@ export function compileStructureOrVisualComponent(
                 idPrefix: 'tl_bot',
                 text: it.title,
                 box: { x: box.x + idx * colW + 0.01, y: lineY + 0.06, w: colW - 0.02, h: box.h * 0.38 },
-                fontSize: 24,
+                role: 'body',
                 fontWeight: '600',
                 color: ctx.look.text,
                 align: 'center',
                 start: delay + 0.08,
+                preset: 'slideUp',
               })
             );
           }
@@ -479,10 +495,10 @@ export function compileStructureOrVisualComponent(
 
       if (isPortrait) {
         const slotH = box.h / nodes.length;
-        const cardH = slotH * 0.62;
+        const cardH = slotH * 0.64;
         nodes.forEach((label, idx) => {
           words += estimateWords(label);
-          const delay = start + idx * 0.24;
+          const delay = start + idx * 0.14;
           const nodeY = box.y + idx * slotH + cardH / 2;
           layers.push({
             id: nextId(ctx, 'flow_n'),
@@ -490,12 +506,12 @@ export function compileStructureOrVisualComponent(
             shape: 'roundRect',
             x: cx,
             y: nodeY,
-            w: Math.min(box.w, 0.72),
+            w: Math.min(box.w, 0.78),
             h: cardH,
-            radius: 18,
+            radius: layerPx(CORNER_RADIUS_SM_TOKEN),
             fill: ctx.look.surface,
             stroke: idx === nodes.length - 1 ? ctx.look.accent : ctx.look.accent2,
-            strokeWidth: 2,
+            strokeWidth: layerStroke(STROKE_THIN_TOKEN),
             anchor: 'center',
             start: delay,
             end: ctx.duration,
@@ -505,12 +521,13 @@ export function compileStructureOrVisualComponent(
             makeTextLayer(ctx, {
               idPrefix: 'flow_t',
               text: label,
-              box: { x: cx - 0.32, y: box.y + idx * slotH, w: 0.64, h: cardH },
-              fontSize: 28,
+              box: { x: cx - 0.34, y: box.y + idx * slotH, w: 0.68, h: cardH },
+              role: 'body',
               fontWeight: '700',
               color: ctx.look.text,
               align: 'center',
-              start: delay + 0.06,
+              start: delay + 0.05,
+              preset: 'slideRight',
               bgForContrast: ctx.look.surface,
             })
           );
@@ -523,20 +540,20 @@ export function compileStructureOrVisualComponent(
               x2: cx,
               y2: box.y + (idx + 1) * slotH - 0.01,
               stroke: ctx.look.accent,
-              strokeWidth: 4,
-              start: delay + 0.15,
+              strokeWidth: layerStroke(STROKE_TOKEN),
+              start: delay + 0.12,
               end: ctx.duration,
-              animations: [{ preset: 'drawOn', start: delay + 0.15, duration: 0.3, easing: 'easeOut' }],
+              animations: [{ preset: 'drawOn', start: delay + 0.12, duration: 0.32, easing: 'easeOut' }],
             });
           }
         });
       } else {
         const slotW = box.w / nodes.length;
-        const cardW = slotW * 0.76;
-        const cardH = Math.min(box.h * 0.62, 0.22);
+        const cardW = slotW * 0.78;
+        const cardH = Math.min(box.h * 0.66, 0.25);
         nodes.forEach((label, idx) => {
           words += estimateWords(label);
-          const delay = start + idx * 0.24;
+          const delay = start + idx * 0.14;
           const nodeX = box.x + idx * slotW + cardW / 2;
           layers.push({
             id: nextId(ctx, 'flow_n'),
@@ -546,10 +563,10 @@ export function compileStructureOrVisualComponent(
             y: cy,
             w: cardW,
             h: cardH,
-            radius: 18,
+            radius: layerPx(CORNER_RADIUS_SM_TOKEN),
             fill: ctx.look.surface,
             stroke: idx === nodes.length - 1 ? ctx.look.accent : ctx.look.accent2,
-            strokeWidth: 2,
+            strokeWidth: layerStroke(STROKE_THIN_TOKEN),
             anchor: 'center',
             start: delay,
             end: ctx.duration,
@@ -560,11 +577,12 @@ export function compileStructureOrVisualComponent(
               idPrefix: 'flow_t',
               text: label,
               box: { x: nodeX - cardW * 0.44, y: cy - cardH / 2, w: cardW * 0.88, h: cardH },
-              fontSize: 26,
+              role: 'body',
               fontWeight: '700',
               color: ctx.look.text,
               align: 'center',
-              start: delay + 0.06,
+              start: delay + 0.05,
+              preset: 'slideRight',
               bgForContrast: ctx.look.surface,
             })
           );
@@ -577,10 +595,10 @@ export function compileStructureOrVisualComponent(
               x2: box.x + (idx + 1) * slotW - 0.01,
               y2: cy,
               stroke: ctx.look.accent,
-              strokeWidth: 4,
-              start: delay + 0.15,
+              strokeWidth: layerStroke(STROKE_TOKEN),
+              start: delay + 0.12,
               end: ctx.duration,
-              animations: [{ preset: 'drawOn', start: delay + 0.15, duration: 0.3, easing: 'easeOut' }],
+              animations: [{ preset: 'drawOn', start: delay + 0.12, duration: 0.32, easing: 'easeOut' }],
             });
           }
         });
@@ -623,11 +641,11 @@ export function compileStructureOrVisualComponent(
           x: px,
           y: py,
           w: cellW * 0.88,
-          h: Math.min(cellH * 0.72, 0.085),
-          radius: 24,
+          h: Math.min(cellH * 0.74, 0.095),
+          radius: layerPx(CORNER_RADIUS_PILL_TOKEN),
           fill: ctx.look.surface,
           stroke: idx === 0 ? ctx.look.accent : ctx.look.line,
-          strokeWidth: 1.5,
+          strokeWidth: layerStroke(STROKE_THIN_TOKEN),
           anchor: 'center',
           start: delay,
           end: ctx.duration,
@@ -638,11 +656,12 @@ export function compileStructureOrVisualComponent(
             idPrefix: 'pill_t',
             text: label,
             box: { x: px - cellW * 0.4, y: py - cellH * 0.35, w: cellW * 0.8, h: cellH * 0.7 },
-            fontSize: 24,
+            role: 'body',
             fontWeight: '600',
             color: ctx.look.text,
             align: 'center',
             start: delay + 0.05,
+            preset: 'slideRight',
             bgForContrast: ctx.look.surface,
           })
         );
@@ -676,7 +695,7 @@ export function compileStructureOrVisualComponent(
         const by = box.y + r * cellH + 0.015;
         const bw = cellW - 0.03;
         const bh = cellH - 0.03;
-        const delay = start + idx * 0.14;
+        const delay = start + idx * 0.12;
         layers.push({
           id: nextId(ctx, 'sg_card'),
           type: 'shape',
@@ -685,10 +704,10 @@ export function compileStructureOrVisualComponent(
           y: by + bh / 2,
           w: bw,
           h: bh,
-          radius: 18,
+          radius: layerPx(CORNER_RADIUS_TOKEN),
           fill: ctx.look.surface,
           stroke: ctx.look.line,
-          strokeWidth: 1.5,
+          strokeWidth: layerStroke(STROKE_THIN_TOKEN),
           anchor: 'center',
           start: delay,
           end: ctx.duration,
@@ -699,11 +718,12 @@ export function compileStructureOrVisualComponent(
             idPrefix: 'sg_val',
             text: val,
             box: { x: bx + 0.015, y: by + bh * 0.12, w: bw - 0.03, h: bh * 0.42 },
-            fontSize: 40,
+            role: 'title',
             fontWeight: '800',
             color: idx % 2 === 0 ? ctx.look.accent : ctx.look.accent2,
             align: 'center',
             start: delay + 0.06,
+            preset: 'popIn',
             bgForContrast: ctx.look.surface,
           })
         );
@@ -713,11 +733,12 @@ export function compileStructureOrVisualComponent(
               idPrefix: 'sg_lbl',
               text: lbl,
               box: { x: bx + 0.015, y: by + bh * 0.56, w: bw - 0.03, h: bh * 0.34 },
-              fontSize: 22,
+              role: 'caption',
               fontWeight: '600',
               color: ctx.look.muted,
               align: 'center',
               start: delay + 0.1,
+              preset: 'fadeIn',
               bgForContrast: ctx.look.surface,
             })
           );
@@ -729,7 +750,14 @@ export function compileStructureOrVisualComponent(
     case 'icon': {
       trackComponent(ctx, 'icon');
       const iconName = normalizeIconName(p.name || p.icon);
-      const size = clamp(Number(p.size) || (isPortrait ? 72 : 68), 28, 140);
+      const isCompact = p.compact === true;
+      const requestedToken = Number(p.sizeToken);
+      const iconToken = isCompact
+        ? 0.18
+        : Number.isFinite(requestedToken) && requestedToken > 0
+          ? Math.max(HERO_TOKENS.iconFloor, requestedToken)
+          : HERO_TOKENS.icon;
+      const size = layerPx(iconToken);
       return {
         layers: [
           {
@@ -743,7 +771,15 @@ export function compileStructureOrVisualComponent(
             anchor: 'center',
             start,
             end: ctx.duration,
-            animations: [{ preset: 'popIn', start, duration: 0.4, easing: 'backOut' }],
+            animations: [
+              { preset: 'popIn', start, duration: 0.42, easing: 'backOut' },
+              {
+                preset: 'pulse',
+                start: clamp(start + 0.72, 0.25, Math.max(0.3, ctx.duration - 1.0)),
+                duration: 0.6,
+                easing: 'easeInOut',
+              },
+            ],
           },
         ],
         minDuration: 1.5,
@@ -764,10 +800,10 @@ export function compileStructureOrVisualComponent(
             y: cy,
             w: box.w,
             h: shape === 'circle' ? aspectY(Math.min(box.w, box.h), ctx.width, ctx.height) : box.h,
-            radius: 20,
+            radius: layerPx(CORNER_RADIUS_TOKEN),
             fill: typeof p.fill === 'string' ? p.fill : ctx.look.surface,
             stroke: typeof p.stroke === 'string' ? p.stroke : ctx.look.line,
-            strokeWidth: 2,
+            strokeWidth: layerStroke(STROKE_THIN_TOKEN),
             anchor: 'center',
             start,
             end: ctx.duration,
@@ -781,7 +817,7 @@ export function compileStructureOrVisualComponent(
 
     case 'blob': {
       trackComponent(ctx, 'blob');
-      const w = clamp(Number(p.w) || box.w, 0.15, 0.7);
+      const w = clamp(Number(p.w) || box.w, 0.2, 0.75);
       return {
         layers: [
           {
@@ -815,7 +851,7 @@ export function compileStructureOrVisualComponent(
             x: cx,
             y: cy,
             w: clamp(box.w * 0.7, 0.18, 0.8),
-            h: 0.005,
+            h: 0.006,
             fill: ctx.look.accent,
             anchor: 'center',
             start,
@@ -841,7 +877,7 @@ export function compileStructureOrVisualComponent(
           x2: box.x + box.w * frac,
           y2: box.y + box.h,
           stroke: ctx.look.line,
-          strokeWidth: 1,
+          strokeWidth: layerStroke(STROKE_THIN_TOKEN * 0.6),
           opacity: 0.35,
           start,
           end: ctx.duration,
@@ -855,7 +891,7 @@ export function compileStructureOrVisualComponent(
           x2: box.x + box.w,
           y2: box.y + box.h * frac,
           stroke: ctx.look.line,
-          strokeWidth: 1,
+          strokeWidth: layerStroke(STROKE_THIN_TOKEN * 0.6),
           opacity: 0.35,
           start,
           end: ctx.duration,
@@ -899,15 +935,15 @@ export function compileStructureOrVisualComponent(
             y: cy,
             w: box.w + 0.02,
             h: box.h + 0.02,
-            radius: 18,
+            radius: layerPx(CORNER_RADIUS_SM_TOKEN),
             fill: kind === 'spotlight' ? ctx.look.accent : undefined,
             opacity: kind === 'spotlight' ? 0.14 : 0.95,
             stroke: ctx.look.accent,
-            strokeWidth: 3,
+            strokeWidth: layerStroke(STROKE_TOKEN),
             anchor: 'center',
             start,
             end: ctx.duration,
-            animations: [{ preset: 'pulse', start, duration: 1.2, easing: 'easeInOut' }],
+            animations: [{ preset: 'pulse', start, duration: 0.8, easing: 'easeInOut' }],
           },
         ],
         minDuration: 1.5,

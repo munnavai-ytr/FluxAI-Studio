@@ -13,6 +13,7 @@ import { fontForLanguageAndLook, resolveLook, EngineLook } from './looks';
 import { runQualityPass } from './quality';
 import { normalizeSceneKind } from './sceneKinds';
 import { FlatShotSlots, slotsToTree } from './slots';
+import { inferTextRoleFromLayerId, layerFontFor } from './tokens';
 import { BlueprintShot, SceneKind } from './types';
 
 export interface BeatInput {
@@ -346,12 +347,12 @@ export async function buildSmartFallbackDocument(params: {
     usedComponents,
   });
 
-  // Enforce >=7% headline (>=51px at 720p) and >=4.5% body (>=33px at 720p) on smart fallback
+  // Enforce token typography floors on smart fallback
   const boostedScenes: SceneItem[] = edited.scenes.map((scene) => {
     const layers = scene.layers.map((l) => {
       if (l.type !== 'text') return l;
-      const isTitle = l.id.startsWith('title_') || l.id.startsWith('stat_num_');
-      const minSize = isTitle ? 54 : 33;
+      const role = inferTextRoleFromLayerId(l.id);
+      const minSize = layerFontFor(role, 1);
       return {
         ...l,
         fontSize: Math.max(minSize, l.fontSize ?? minSize),

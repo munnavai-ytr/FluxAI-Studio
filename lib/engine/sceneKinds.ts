@@ -1,3 +1,4 @@
+import { HERO_TOKENS } from './tokens';
 import { BlueprintShot, SCENE_KINDS, SceneKind, SceneTreeNode } from './types';
 
 export type SceneKindFamily = 'hero' | 'editorial' | 'data' | 'process' | 'ui';
@@ -181,6 +182,7 @@ export function adaptShotKind(shot: BlueprintShot, targetKind: SceneKind): Bluep
         n: 'stack',
         p: { gap: 0.03, align: 'center' },
         c: [
+          { n: 'icon', p: { name: targetKind === 'hook' ? 'sparkles' : 'bulb', sizeToken: HERO_TOKENS.icon } },
           { n: 'badge', p: { text: targetKind === 'hook' ? 'START HERE' : 'OVERVIEW' } },
           { n: 'title', p: { text: headline, size: 'xl' } },
           ...(body && body !== headline ? [{ n: 'caption', p: { text: body } }] : []),
@@ -192,7 +194,7 @@ export function adaptShotKind(shot: BlueprintShot, targetKind: SceneKind): Bluep
         n: 'stack',
         p: { gap: 0.035, align: 'center' },
         c: [
-          { n: 'icon', p: { name: 'sparkles', size: 64 } },
+          { n: 'icon', p: { name: 'sparkles', sizeToken: HERO_TOKENS.icon } },
           { n: 'title', p: { text: headline, size: 'lg' } },
           { n: 'badge', p: { text: body !== headline && body ? body.slice(0, 32) : 'Take Action' } },
         ],
@@ -202,7 +204,10 @@ export function adaptShotKind(shot: BlueprintShot, targetKind: SceneKind): Bluep
       tree = {
         n: 'stack',
         p: { gap: 0.025, align: 'center' },
-        c: [{ n: 'quote', p: { text: headline, author: body !== headline ? body.slice(0, 40) : undefined } }],
+        c: [
+          { n: 'icon', p: { name: 'bulb', sizeToken: HERO_TOKENS.icon } },
+          { n: 'quote', p: { text: headline, author: body !== headline ? body.slice(0, 40) : undefined } },
+        ],
       };
       break;
     case 'checklist':
@@ -232,7 +237,7 @@ export function adaptShotKind(shot: BlueprintShot, targetKind: SceneKind): Bluep
           {
             n: 'card',
             c: [
-              { n: 'icon', p: { name: 'target', size: 78 } },
+              { n: 'icon', p: { name: 'target', sizeToken: HERO_TOKENS.icon } },
               { n: 'caption', p: { text: shot.k.toUpperCase() } },
             ],
           },
@@ -252,7 +257,7 @@ export function adaptShotKind(shot: BlueprintShot, targetKind: SceneKind): Bluep
         n: 'stack',
         p: { gap: 0.03, align: 'center' },
         c: [
-          { n: 'icon', p: { name: 'bulb', size: 58 } },
+          { n: 'icon', p: { name: 'bulb', sizeToken: HERO_TOKENS.icon } },
           { n: 'title', p: { text: headline, size: 'lg' } },
           ...(body && body !== headline ? [{ n: 'text', p: { text: body } }] : []),
         ],

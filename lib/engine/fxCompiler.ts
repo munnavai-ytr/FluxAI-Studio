@@ -1,4 +1,12 @@
 import { CameraKeyframe, LayerMotionKeyframe, SceneLayer } from '@/lib/sceneSchema';
+import {
+  CORNER_RADIUS_SM_TOKEN,
+  HERO_TOKENS,
+  STROKE_THIN_TOKEN,
+  STROKE_TOKEN,
+  layerPx,
+  layerStroke,
+} from './tokens';
 import { Box, ComponentCompileContext, ShotFxItem } from './types';
 import { aspectY, boxCenter, clamp, nextId } from './components/helpers';
 
@@ -77,7 +85,7 @@ export function compileShotFx(
           w: 0.085,
           h: aspectY(0.085, ctx.width, ctx.height),
           stroke: ctx.look.accent,
-          strokeWidth: 4,
+          strokeWidth: layerStroke(STROKE_TOKEN * 0.8),
           anchor: 'center',
           start: t,
           end: Math.min(ctx.duration, t + 0.75),
@@ -91,9 +99,9 @@ export function compileShotFx(
           y: cy,
           w: targetBox.w + 0.015,
           h: targetBox.h + 0.015,
-          radius: 16,
+          radius: layerPx(CORNER_RADIUS_SM_TOKEN),
           stroke: ctx.look.accent,
-          strokeWidth: 2.5,
+          strokeWidth: layerStroke(STROKE_THIN_TOKEN),
           anchor: 'center',
           start: t,
           end: ctx.duration,
@@ -121,18 +129,18 @@ export function compileShotFx(
       type: 'path',
       d: CURSOR_PATH_D,
       viewBox: '0 0 100 100',
-      size: 46,
+      size: layerPx(HERO_TOKENS.cursorSize),
       fill: '#FFFFFF',
       stroke: '#0F172A',
-      strokeWidth: 5,
+      strokeWidth: layerStroke(STROKE_TOKEN),
       lineCap: 'round',
       x: cursorInitPos.x,
       y: cursorInitPos.y,
       anchor: 'center',
       motion: motionKeyframes,
-      start: Math.max(0.05, motionKeyframes[0].t),
+      start: Math.max(0.04, motionKeyframes[0].t),
       end: ctx.duration,
-      animations: [{ preset: 'popIn', start: Math.max(0.05, motionKeyframes[0].t), duration: 0.25, easing: 'backOut' }],
+      animations: [{ preset: 'popIn', start: Math.max(0.04, motionKeyframes[0].t), duration: 0.25, easing: 'backOut' }],
     });
   }
 

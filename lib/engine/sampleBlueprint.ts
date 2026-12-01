@@ -96,7 +96,7 @@ export const SAMPLE_YOUTUBE_BLUEPRINT: BlueprintDocument = {
         c: [
           { n: 'app-bar', p: { title: 'Mobile Preview', icon: 'play' } },
           { n: 'banner', p: { title: 'Tech Daily', subtitle: 'Weekly 3-Min Guides' } },
-          { n: 'notification', p: { title: 'Banner Saved', text: 'Looks sharp on mobile' } },
+          { n: 'button', id: 'apply_banner_btn', p: { label: 'Apply Banner' } },
         ],
       },
     },
@@ -125,6 +125,7 @@ export const SAMPLE_YOUTUBE_BLUEPRINT: BlueprintDocument = {
         n: 'stack',
         p: { gap: 0.025, align: 'center' },
         c: [
+          { n: 'icon', p: { name: 'chart' } },
           { n: 'badge', p: { text: 'CTR BOOST' } },
           { n: 'number', p: { value: 3, suffix: 'x', label: 'Higher Click-Through Rate' } },
         ],
